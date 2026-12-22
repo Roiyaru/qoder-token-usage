@@ -13,10 +13,16 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          ref: main
+      # The repository uses SHA-256 git objects, which actions/checkout's git
+      # client cannot fetch over the SHA-1 protocol; download the archive via API.
+      - name: Download source archive
+        run: |
+          curl -fsSL \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/tarball/${{ github.sha }}" \
+            -o src.tar.gz
+          tar -xzf src.tar.gz --strip-components=1
 
       - name: Resolve version and verify package
         id: meta
