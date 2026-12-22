@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version and verify package
+        id: meta
+        run: |
+          VERSION="$(python3 -c "import json; print(json.load(open('.qoder-plugin/plugin.json'))['version'])")"
+          ZIP_NAME="qoder-token-usage-${VERSION}.zip"
+          test -f "dist/${ZIP_NAME}"
+          SHA256="$(sha256sum "dist/${ZIP_NAME}" | cut -d' ' -f1)"
+          NOTES="docs/release-notes-${VERSION}.md"
+          if [ -f "$NOTES" ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "zip=dist/${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ZIP: ${{ steps.meta.outputs.zip }}
+          ZIP_NAME: ${{ steps.meta.outputs.name }}
+          SHA256: ${{ steps.meta.outputs.sha256 }}
+          NOTES: ${{ steps.meta.outputs.notes }}
+        run: |
+          if [ "${{ steps.meta.outputs.has_notes }}" = "true" ]; then
+            cat "$NOTES" > release-notes.md
+          else
+            cat > release-notes.md <<EOF
+          ## Qoder 模型用量统计 v${VERSION}
+
+          Token 与 Credits 消耗总览、Token 消耗概览、按日粒度的 Token 用量趋势与请求次数趋势、外部能力调用统计、月度用量与最近 24 个月滚动存储。
+          Local token usage dashboard with daily token/request trends, external capability call counting and rolling 24-month retention.
+          EOF
+          fi
+          cat >> release-notes.md <<EOF
+
+          ---
+
+          ### 安装 / Install
+          下载下方 \`${ZIP_NAME}\`，在 Qoder CN 的扩展 / 插件管理中以本地插件 ZIP 导入并启用，然后重载插件或重启 Qoder。
+          Download \`${ZIP_NAME}\` below and import it in Qoder CN's Extensions / Plugins manager, then reload plugins or restart Qoder.
+
+          - SHA-256: \`${SHA256}\`
+          - 说明文档 / Docs: https://github.com/${{ github.repository }}#readme
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --title "v${VERSION} · 模型用量统计" --notes-file release-notes.md
+          else
+            gh release create "$TAG" "$ZIP" \
+              --title "v${VERSION} · 模型用量统计" \
+              --notes-file release-notes.md
+          fi

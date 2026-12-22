@@ -1,0 +1,127 @@
+<div align="center">
+
+<img src="docs/icon.png" alt="qoder-token-usage icon" width="96" />
+
+# Qoder Model Usage · qoder-token-usage
+
+**Local token usage and external capability call dashboard for Qoder CN — token-based trends, daily charts, 24-month rolling history, zero network access and no currency conversion.**
+
+[简体中文](README.md) · [English](README.en.md)
+
+[![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
+[![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+<img src="docs/preview.png" alt="Light theme preview" width="920" />
+
+</div>
+
+## Overview
+
+`qoder-token-usage` is a standalone Qoder plugin (MCP App) that never modifies Qoder itself and does not depend on other plugins. It opens a full-screen "Model Usage" dashboard:
+
+- **Cumulative consumption card** — unified `Credits 消耗` and `Token 消耗` blocks (small label on top, value below). Credits above 10,000 render as `xx.xxK`; tokens above 1B render as `xxxx.xxM`; hover shows the exact value.
+- **Token history card** — cached input, uncached input, output tokens and input cache hit rate for both realtime and batch inference.
+- **External capability calls** — counts tool calls outside Qoder's core local toolset: MCP/plugin tools, web search/fetch, browser, image/video generation, audio transcription, connectors, etc.
+- **Usage overview** — total / model / session / project rankings, all token-based (no Credits columns).
+- **Token usage chart** — `Token 总消耗` (stacked model bars + smooth total line) and `单模型 Token 消耗` (model dropdown + smooth line/area). Data is always daily: each day of the month in month mode, every day of the year (365/366 points) in year mode.
+- **Request count chart** — same layout and the same total / single-model switch and dropdown, also always daily.
+- **Monthly usage** — monthly Token chart/table; Credits never appear in trends, rankings or exports.
+- **Rolling 24-month storage** — plugin-owned aggregate store keeps the current calendar month plus the previous 23 months and prunes expired buckets on every real refresh.
+
+Only two counters are displayed: **model tokens** and **Qoder Credits**. Credits appear solely in the top cumulative card as actual Qoder deductions; nothing is converted to money.
+
+## Refresh Logic
+
+The period picker is read-only: click the field or the calendar icon on the right to choose a year/month from the popover (12-month grid with year navigation, or 12-year paging in year mode).
+
+The page checks every 5 minutes (`REFRESH_MS = 5 * 60 * 1000`):
+
+- A task is active when a session's latest user turn has no terminal assistant response.
+- **Active task** → recompute and refresh (`reason: "task-active"`).
+- **Idle and source unchanged** → return the last snapshot without parsing, writing storage or changing the updated time (`reason: "idle"`).
+- **Idle but source changed** (a task completed between checks) → refresh once (`reason: "source-changed"`), then idle checks skip again.
+- **Manual refresh** → sends `{ force: true }`, always recomputes and runs retention pruning (`reason: "manual"`).
+
+The top-right timestamp reads `更新于 YYYY-MM-DD HH:mm:ss` in local time and only moves after an actual refresh.
+
+## Data Sources & Methodology
+
+Read-only local sources:
+
+1. `~/.qoder-cn/projects/**/*.jsonl` — transcript chains used to estimate per-request input/output tokens and cache reuse.
+2. Qoder app database `main.sqlite` — real per-turn `turn_total_tokens` and `turn_credits`, `payload_json` tool calls, context snapshots, model catalog.
+
+| Metric | Source |
+| --- | --- |
+| Credits (top card only) | Real `turn_credits`, falling back to legacy transcript `usage.credits`. Counting only, never converted to currency. |
+| Total tokens | Completed turns use real `turn_total_tokens`; in-progress or missing turns use local estimates calibrated against context snapshots. |
+| Cached / uncached / output | Local estimate; real `cache_read_input_tokens` is used when present. |
+| Input cache hit rate | cached ÷ (cached + uncached); `0.00%` when there is no input. |
+| External capability calls | Core built-in allowlist exclusion; matched turns use transcript `tool_use`, DB-only turns use `payload_json` tool parts. |
+| Audio / plugin services | Not exposed locally; removed from the dashboard. |
+
+## Storage & 24-Month Rolling Retention
+
+The plugin writes only under `~/.qoder-cn/token-usage/`:
+
+- `index.json` — transcript parse cache and payload output/external-call cache. No prompt bodies; turns outside the 24-month window are pruned.
+- `usage-store.json` — aggregated daily buckets (`date × session × model`) with turns, requests, credits, token breakdown and `externalCalls`.
+
+On every real refresh: compute the 24-calendar-month window → ignore older source turns → rebuild current source session-day buckets → keep stored history for vanished source sessions within the window → delete buckets older than the cutoff month → atomically write the store → build the dashboard solely from the cleaned store.
+
+## Install
+
+Requires Qoder CN Desktop and Node.js 22.5+ (built-in `node:sqlite`; without it the plugin degrades to transcript-only estimates).
+
+1. Download the latest `qoder-token-usage-<version>.zip` from [Releases](https://github.com/Roiyaru/qoder-token-usage/releases/latest) and verify it against `SHA256SUMS.txt`.
+2. Import the ZIP in Qoder CN's Extensions / Plugins manager and enable it, then reload plugins or restart Qoder.
+
+Or build from source:
+
+```bash
+git clone https://github.com/Roiyaru/qoder-token-usage.git
+cd qoder-token-usage
+npm run package
+```
+
+The generated `dist/qoder-token-usage-<version>.zip` is a runtime-only package (no previews or dev scripts).
+
+## Usage
+
+- Left sidebar **More** → **模型用量统计** opens the full-page dashboard.
+- Session right-hand app menu → **会话用量** opens it beside the conversation.
+- Command `/token-usage`, or ask the `token-usage` skill in natural language.
+
+## Development & Tests
+
+```bash
+npm run check      # syntax checks for server, page, tests and packaging scripts
+npm run smoke      # synthetic Qoder home + SQLite + retention, refresh and MCP tests
+npm run preview    # standalone demo preview HTML
+npm run package    # build lean dist ZIP + SHA256SUMS.txt
+```
+
+GitHub Actions runs `check` + `smoke` on push/PR (`ci.yml`), and publishes a GitHub Release on `v*` tags (`release.yml`).
+
+## Privacy & Network
+
+- Fully offline: no CDN, remote fonts, scripts or cloud calls.
+- Qoder transcripts and `main.sqlite` are opened read-only.
+- Only `~/.qoder-cn/token-usage/` is written; caches store counts, timestamps, model/session identifiers and external tool counts — no prompt text.
+- Exported CSV is generated only on click and shown in a dialog for copy/download.
+- Uninstall: remove the plugin and delete `~/.qoder-cn/token-usage/`.
+
+Environment variables: `QODER_TOKEN_USAGE_HOME`, `QODER_TOKEN_USAGE_APPDATA`, `QODER_TOKEN_USAGE_CACHE` (`path` or `off`), `QODER_TOKEN_USAGE_STORE` (`path` or `off`), `QODER_TOKEN_USAGE_LANG=zh|en`, `QODER_TOKEN_USAGE_NOW` (tests only).
+
+## Limitations
+
+- Token splits and cache ratios are local estimates and do not include system prompts or tool definitions.
+- External capability classification uses an exclusion allowlist; new built-in tools may be counted until added to the allowlist.
+- The 24-month window is calendar-month based; pruning runs on the next real refresh.
+- Requires DB tables/columns for real totals and Credits; missing schema degrades gracefully.
+- Qoder Web does not host MCP Apps; the plugin targets desktop independent views.
+
+## License
+
+[MIT](./LICENSE)

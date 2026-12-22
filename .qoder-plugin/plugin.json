@@ -1,0 +1,22 @@
+{
+  "name": "qoder-token-usage",
+  "displayName": "模型用量统计",
+  "version": "0.10.0",
+  "description": "Full-page Qoder model usage dashboard: cumulative Credits consumption and local token consumption with a unified card style, token-based consumption overview, external capability call counter (MCP/plugin tools, web search/fetch, browser, generation services and similar non-built-in capabilities), token usage trend chart with total and per-model views, a request-count trend card, monthly usage, and input cache hit rates for realtime and batch inference. Data checks run every 5 minutes and refresh only while a task is active or source data has changed; idle periods keep the last snapshot. Keeps a rolling 24-month local aggregate store with automatic pruning. Local read-only Qoder transcripts and app database, no network, no currency conversion.",
+  "descriptionZh": "在 Qoder 中以独立全屏视图展示模型用量统计：顶部累计消耗卡片统一为「Credits 消耗」与「Token 消耗」两段式样式，Token 历史消耗（实时推理与批量推理各自显示输入缓存命中率）、外部能力调用次数、Token 消耗概览、Token 用量趋势图（Token 总消耗 / 单模型 Token 消耗）、请求次数趋势大卡与月度用量；支持图表/列表、周期/模型筛选与 CSV 导出。消耗概览、用量统计与月度用量全部按本地实际 Token 记录，不换算成任何货币；Credits 仅作为顶部累计消耗计数。外部能力调用次数统计模型调用其他插件或服务的次数（MCP/插件工具、联网搜索抓取、浏览器、图像/视频生成、音频转写等）。页面每 5 分钟检查一次，有任务进行或源数据有变化时才刷新，无任务进行不刷新；更新时间显示到年月日时分秒。自有聚合存储仅保留最近 24 个月数据并自动滚动清除超过期限的记录。全程只读本机会话记录与应用数据库，不联网。",
+  "author": {
+    "name": "Roiyaru"
+  },
+  "license": "MIT",
+  "keywords": [
+    "qoder-plugin",
+    "token",
+    "usage",
+    "dashboard",
+    "mcp-app",
+    "model-usage",
+    "external-capability"
+  ],
+  "commands": "./commands/",
+  "skills": "./skills/"
+}

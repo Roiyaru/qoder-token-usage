@@ -1,1 +1,241 @@
-# qoder-token-usage
+<div align="center">
+
+<img src="docs/icon.png" alt="qoder-token-usage icon" width="96" />
+
+# 模型用量统计 · qoder-token-usage
+
+**在 Qoder 中查看本机模型 Token 消耗与外部能力调用；消耗趋势、排行、明细与月度用量全部按本地 Token 记录，不换算成任何货币，仅保留最近 24 个月数据。**
+
+[简体中文](README.md) · [English](README.en.md)
+
+[![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
+[![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Qoder CN Plugin](https://img.shields.io/badge/Qoder%20CN-Plugin-2ea44f.svg)](https://github.com/Roiyaru/qoder-token-usage)
+[![Local only](https://img.shields.io/badge/network-offline-success.svg)](#隐私与网络)
+
+<img src="docs/preview.png" alt="浅色主题预览" width="920" />
+
+</div>
+
+## 简介
+
+`qoder-token-usage` 是一个独立的 Qoder 插件（MCP App），不改动 Qoder 客户端文件，也不依赖其他插件。它在独立全屏视图中提供「模型用量统计」：
+
+- 顶部左侧「累计消耗」卡片：`Credits 消耗` 与 `Token 消耗` 采用统一的两段式样式（小标签在上、数值在下），分别展示 Qoder 实扣 Credits 累计与本地 Token 消耗总量；大数值自动换算显示（Credits 超过 1 万显示为 `xx.xxK`，Token 超过 1B 显示为 `xxxx.xxM`），悬停标题保留精确值；
+- 顶部中间「Token 历史消耗」：总量与实时推理 / 批量推理的命中缓存、未命中缓存、输出 Token 明细，两列各自显示输入缓存命中率；
+- 顶部右侧「外部能力调用次数」：整列拉通显示，统计 MCP / 插件工具、联网搜索与抓取、浏览器、图像 / 视频生成、音频转写等模型本身不具备的能力调用；已移除原「音频转写总时长」卡片；
+- 使用详情 / 月度用量视图切换；
+- 年 / 月粒度、推理类型、模型筛选，图表 / 列表切换，CSV 导出（弹窗支持复制 / 下载）；
+- 消耗概览：总体 / 模型 / 会话 / 项目四种维度，全部按 **本地 Token** 绘制柱状趋势与横向排行，移除所有 Credits 列；
+- 用量统计下方新增「请求次数」趋势大卡：参照用量趋势图样式，显示请求次数总量、按模型堆叠柱、请求次数平滑折线与悬停明细；
+- 用量统计：Token 消耗趋势图，支持「Token 总消耗 / 单模型 Token 消耗」两种视图，堆叠柱 + 平滑折线 + 数据点 + 图例与悬停明细；不再显示语言模型 / 语音识别模型 / 语音合成模型分类标签；悬停提示框按内容自适应宽度、限制在视口内并保持数值列完整显示；
+- 自有聚合存储仅保留最近 24 个自然月，每次实际刷新自动滚动清除超过期限的数据；
+- 自动跟随 Qoder 明暗主题；页面每 5 分钟检查一次，有任务进行或源数据变化时刷新，无任务进行不刷新；右上角更新时间显示到年月日时分秒（`更新于 YYYY-MM-DD HH:mm:ss`）。
+
+插件只展示 **模型 Token** 与 **Qoder Credits** 两类计数。其中 Credits 只出现在顶部「累计消耗」卡片，作为 Qoder 实扣 Credits 累计展示，不换算成实际或虚拟货币；所有消耗概览、用量统计、月度用量、图表、列表与导出均只按本地 Token 记录，即使某任务由 Qoder Credits 完成，也按本地实际 Token 统计。
+
+## 界面预览
+
+浅色主题（演示数据，非真实账号）：
+
+![浅色主题](docs/preview.png)
+
+深色主题：
+
+![深色主题](docs/preview-dark.png)
+
+页面标题下方固定显示两行说明：
+
+- 所有数据来源本地简易统计，仅供参考，如有错误，具体调用数据以服务提供方后台数据为准。
+- 本插件只记录最近24个月的数据，超出期限数据自动滚动清除。
+
+## 功能特性
+
+| 模块 | 说明 |
+| --- | --- |
+| 顶部总览 | 累计消耗（`Credits 消耗` + `Token 消耗`，统一标签在上、数值在下；Credits > 1 万 → `xx.xxK`，Token > 1B → `xxxx.xxM`）、Token 历史消耗（实时推理 / 批量推理各自的命中 / 未命中缓存、输出、输入缓存命中率）、外部能力调用次数（整列拉通） |
+| 筛选工具栏 | 年 / 月切换、只读周期框（不能直接输入；点击字段或右侧日历按钮弹出年月选择器：月模式显示年份切换 + 12 个月，年模式显示 12 年分页选择）、全部推理类型 / 批量推理、按模型筛选（模型下拉与单模型下拉按最长模型名自适应宽度，窄屏不超过视口）、图表 / 列表、导出 CSV（弹窗支持复制 / 下载） |
+| 消耗概览 | 周期内 Token 消耗汇总；总体 / 模型 / 会话 / 项目四个维度全部按 Token 绘图与排行；列表视图展示 Token 明细表；无 Token 数据时显示空态 |
+| 请求次数 | 位于用量统计下方的大卡，同样始终以**日**为单位（月周期当月每天、年周期全年每天）：头部 `请求次数 / 单模型请求次数 | N 次`，右侧切换两种视图并在单模型视图显示模型下拉；总视图为按模型堆叠柱 + 请求次数平滑折线，单模型视图为所选模型折线 / 面积图；居中图例、数据点、完整日期横轴与悬停明细 |
+| 用量统计 | 数据始终以**日**为单位：月周期为当月每天，年周期为全年每天（365/366 个日点，横轴按每月 1 日标注，悬停显示具体日期）；与消耗概览同款面板头部：左侧显示「Token 总消耗 / 单模型 Token 消耗 | 数值 Tokens」，右侧切换两种视图；总消耗视图按模型堆叠柱 + 平滑 Token 总消耗折线，单模型视图显示选中模型的折线 / 面积图与模型下拉选择；图例居中，悬停显示日期与各序列 Token 数值；已移除语言模型 / 语音识别 / 语音合成分类标签 |
+| 月度用量 | 年粒度下展示 12 个月的 Token 消耗柱状图 / 明细表（含占比），月粒度下展示单月用量 |
+| 外部能力调用 | 统计核心内置工具之外的所有工具调用：MCP 工具、插件工具、联网搜索 / 抓取、浏览器、图像 / 视频生成、音频转写、外部连接器等 |
+| 24 个月滚动保留 | 自有聚合存储 `usage-store.json` 按自然月保留当前月 + 之前 23 个月；每次实际刷新合并新数据并删除早于窗口起始月份的历史桶 |
+| 主题与刷新 | 读取宿主 `theme` 切换明暗变量；每 5 分钟检查一次，有任务进行或源数据变化时刷新，无任务进行不刷新；右上角更新时间包含年月日与时分秒 |
+
+## 数据口径
+
+数据全部来自本机只读来源：
+
+1. `~/.qoder-cn/projects/**/*.jsonl`：会话转录。按 assistant 片段链还原请求，估算输入上下文与输出 Token，并读取模型、耗时、工具调用与旧版 `message.usage`。
+2. Qoder 应用数据库 `main.sqlite`（Windows：`%APPDATA%\com.qodercn.app.stable\main.sqlite`，macOS / Linux 对应配置目录）：读取 `chat_session_messages` 的每轮真实 `turn_total_tokens` 与 `turn_credits`、`payload_json` 中的工具调用、上下文快照、会话标题与模型映射、模型目录。
+
+| 指标 | 口径 |
+| --- | --- |
+| 累计消耗 · Credits（仅顶部卡片） | 数据库 `turn_credits` 实扣值；无数据库记录时回退旧版转录 `usage.credits`。**真实值，仅作计数，不换算成货币** |
+| 累计消耗 · Token / Token 历史消耗 | 已完成轮次取数据库 `turn_total_tokens`；进行中或数据库无总量的轮次按转录本地估算，并用上下文快照校准。**混合口径** |
+| 消耗概览 / 用量统计 / 月度用量 | 全部使用本地 Token 数据；消耗概览按模型 / 会话 / 项目 / 日期聚合，用量统计按日期输出 Token 总消耗与单模型曲线，均不使用 Credits |
+| 输入缓存命中率 | 命中缓存 Token ÷（命中缓存 Token + 未命中缓存 Token）；实时推理与批量推理分别计算，无输入时显示 0.00% |
+| 命中缓存 / 未命中缓存 / 输出 | 按转录估算的输出占比拆分输入与输出；缓存命中优先使用真实 `cache_read_input_tokens`，否则按“上一请求上下文可复用”估算，并用于数据库独有轮次的缓存拆分。**本地估算** |
+| 外部能力调用次数 | 采用“核心内置工具白名单之外均计入”的判定：`Read/Write/Edit/Bash/Glob/Grep/Task/AskUserQuestion/Skill/Monitor/记忆与目标工具` 等核心内置工具不计；`mcp__*`、`mcp_call/mcp_get/mcp_list`、WebSearch / WebFetch、ImageGen / ImageSearch / VideoGen、浏览器、插件与连接器工具、音频转写及其他未知工具均计入。匹配转录的轮次按转录 `tool_use` 统计，仅数据库轮次按 `payload_json` 的 `tool` 部分统计 |
+| 已删除历史会话 | 数据库仍保留且在 24 个月窗口内的 Token、Credits 与外部调用会计入总览与统计 |
+| 日期 | 按本机时区划分为自然日；顶部总览始终为保留窗口内全部历史累计，下方按筛选周期统计 |
+
+> Token 与缓存拆分为本地估算，不含系统提示词与工具定义等隐藏上下文，不等于服务端计费口径；Credits 以 Qoder 实际扣除为准且仅作计数。
+
+## 存储与 24 个月滚动清除
+
+插件只在自己的目录 `~/.qoder-cn/token-usage/` 下写入两个文件：
+
+- `index.json`：转录解析缓存（按文件大小 + 修改时间复用），只含计数、时间戳、模型等聚合信息，不保存提问正文；解析后超过 24 个月窗口的轮次会同步裁剪。`payloadOutput` 缓存保存数据库轮次的输出估算、请求数与外部调用计数。
+- `usage-store.json`：按「日期 × 会话 × 模型」聚合的用量存储，每桶字段为日期、会话标识与标题、项目名与路径、模型名、轮次、请求次数、Credits、命中/未命中/输出/总 Token、外部能力调用次数、估算标记。
+
+每次实际刷新（有任务进行、检测到源数据变化，或手动刷新）执行：
+
+1. 计算 24 个自然月窗口：当前自然月及之前 23 个月；窗口起始月份记为 `cutoffMonth`。
+2. 源数据中早于窗口起始月的转录轮次与数据库轮次直接忽略，不进入聚合，也不写入缓存。
+3. 对窗口内每个「日期 × 会话」从最新源数据重建桶（含外部能力调用次数）；若源数据中该会话当日记录已消失，则保留存储中已有的历史桶，直到其滚出窗口。
+4. 读取旧存储，丢弃 `日期 < cutoffMonth-01` 的过期桶，再合并本次新桶并原子写回。
+5. 面板只从合并、清理后的存储桶构建总览、Token 图表、排行与外部调用计数，确保展示数据与磁盘保留范围一致。
+
+示例：当前为 2026-12，则保留 2025-01 至 2026-12；到 2027-07 刷新时窗口变为 2025-08 至 2027-07，2025-07 及更早的桶被删除。`structuredContent.retention` 会返回 `months`、`cutoffMonth`、`fromMonth`、`toMonth`、`prunedBuckets`、`storedBuckets`、`persisted` 等状态。
+
+## 刷新逻辑
+
+页面提示语「日期为本地时区，数据来自本机 Qoder 会话记录，数据每5分钟刷新，无任务进行不刷新。」对应以下实际实现：
+
+1. 页面每隔 5 分钟（`REFRESH_MS = 5 * 60 * 1000`）调用一次 `token_usage_overview`（不传 `force`）；页面隐藏时跳过该次调用，回到可见后仍按 5 分钟节拍检查，不再在可见性变化时额外刷新。
+2. 服务端每次检查会先读取轻量源指纹（转录文件大小 / 修改时间、会话与消息元数据、上下文快照）并判断任务状态：若某会话最新一轮用户提问还没有终态 assistant 回复（`completed / failed / interrupted / cancelled`），或存在非终态 assistant 记录，则视为“有任务进行中”；数据库不可用时退化为最近 10 分钟内有转录文件更新。
+3. 自动检查时：
+   - **有任务进行** → 重新统计并刷新，`refresh = { performed: true, reason: "task-active" }`；
+   - **无任务进行且源指纹未变** → 直接返回上次快照，不重新解析、不重写存储、不更新时间，`refresh = { performed: false, reason: "idle" }`；
+   - **无任务进行但源指纹已变化**（例如任务在两次检查之间完成）→ 本次刷新一次并捕获新数据，`refresh = { performed: true, reason: "source-changed" }`，之后的空闲检查继续跳过。
+4. 点击右上角刷新按钮时页面传入 `{ force: true }`，服务端立即重新统计并执行 24 个月滚动清理，`refresh = { performed: true, reason: "manual" }`。
+5. 右上角「更新于」只显示最近一次实际刷新时间，格式为 `YYYY-MM-DD HH:mm:ss`（本机时区）；空闲跳过不会改变该时间。
+
+`structuredContent.refresh` 返回 `performed`、`reason`、`checkedAt`、`active`、`intervalSeconds`；`structuredContent.activity` 返回 `active`、`activeSessions`、`source`、`latestActivityAt`、`refreshIntervalSeconds`。
+
+## 安装
+
+前置要求：Qoder CN 桌面版（Windows / macOS；Linux 桌面版可运行 MCP 服务器，页面能力取决于宿主），Node.js 22.5+（使用内置 `node:sqlite` 读取应用数据库；不可用时自动退化为仅转录统计）。
+
+### 方式一：GitHub Releases（推荐）
+
+1. 打开 [Releases](https://github.com/Roiyaru/qoder-token-usage/releases/latest)，下载最新 `qoder-token-usage-<版本>.zip`，并用 `SHA256SUMS.txt` 校验。
+2. 在 Qoder CN 的扩展 / 插件管理中导入该 ZIP，启用后重载插件或重启 Qoder 即可使用。
+
+### 方式二：从源码打包
+
+```bash
+git clone https://github.com/Roiyaru/qoder-token-usage.git
+cd qoder-token-usage
+npm run package
+```
+
+生成的 `dist/qoder-token-usage-<版本>.zip` 与 `dist/SHA256SUMS.txt` 可直接导入 Qoder。
+
+### 方式三：手动安装
+
+将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.10.0/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
+
+## 使用
+
+- 左侧「更多」菜单 → **模型用量统计**：打开全屏用量面板（全局入口）。
+- 当前会话右侧应用菜单 → **会话用量**：在对话右侧打开面板（会话入口）。
+- 命令 `/token-usage`，或由技能 `token-usage` 触发的自然语言请求（如“看看这个月 token 用了多少”）：调用 `open_token_usage` 打开面板。
+- 面板每 5 分钟检查一次，有任务进行或数据有变化时刷新，无任务进行不刷新；点击右上角刷新按钮立即强制重新读取并执行滚动清理。
+
+## 架构
+
+```text
+qoder-token-usage/
+├── .qoder-plugin/plugin.json      # 插件清单（name/displayName/version/commands/skills）
+├── .mcp.json                      # MCP 服务声明：token-usage
+├── app/
+│   ├── usage.html                 # 单页样式与结构（无外部资源）
+│   └── usage.js                   # MCP Apps 桥接、筛选、Token 聚合、SVG 柱状 / 趋势图、导出
+├── server/
+│   ├── index.mjs                  # stdio JSON-RPC MCP 服务器与 4 个工具
+│   └── usage.mjs                  # 转录解析、数据库读取、外部能力计数、24 个月聚合存储
+├── assets/                        # 入口图标
+├── commands/token-usage.md        # /token-usage 命令
+├── skills/token-usage/SKILL.md    # 自然语言触发技能
+├── scripts/
+│   ├── smoke.mjs                  # 合成数据 + 外部调用 + 任务刷新逻辑 + 24 个月滚动清理 + MCP 冒烟测试
+│   ├── preview.mjs                # 生成独立预览 HTML（demo 或本机数据）
+│   └── package.mjs                # 零依赖跨平台打包：生成精简插件 ZIP 与 SHA256SUMS
+├── .github/workflows/
+│   ├── ci.yml                     # push / PR 自动运行 check + smoke
+│   └── release.yml                # 推送 v* 标签自动创建 GitHub Release
+├── docs/                          # 预览图、图标与发布说明（release-notes-<版本>.md）
+├── dist/                          # 可导入 ZIP 与校验文件（仅包含运行时文件）
+├── package.json
+├── README.md
+└── README.en.md
+```
+
+MCP 工具：
+
+| 工具 | 可见性 / 入口 | 说明 |
+| --- | --- | --- |
+| `open_token_usage` | 模型可调用 | 打开全屏用量面板并返回汇总文本 |
+| `open_token_usage_global` | App / `global` | 左侧「更多」菜单入口 |
+| `open_token_usage_thread` | App / `thread` | 会话右侧应用菜单入口 |
+| `token_usage_overview` | App | 每 5 分钟检查并读取汇总（`force=true` 强制刷新；同时更新 24 个月存储） |
+
+页面通过宿主 `postMessage` 桥接调用 `token_usage_overview`，并监听 `ui/notifications/host-context-changed` 同步主题。页面资源只声明 `fullscreen` 显示模式。
+
+## 隐私与网络
+
+- 全程离线：无任何网络请求，不加载 CDN、字体或远程脚本；无云端依赖。
+- 只读 Qoder 文件：会话转录与 `main.sqlite` 仅以只读方式打开，不修改任何 Qoder 文件。
+- 自有目录 `~/.qoder-cn/token-usage/`：`index.json` 解析缓存与 `usage-store.json` 近 24 个月聚合存储；只含计数、时间戳、模型、会话标识与外部工具调用计数，不含提问正文；过期数据每次实际刷新自动清除。
+- 面板展示会话标题与项目名（本机使用）；导出 CSV 仅在用户点击时生成并显示在弹窗中，可选择复制或下载。
+- 卸载：移除插件并删除 `~/.qoder-cn/token-usage/` 即无残留。
+
+环境变量：`QODER_TOKEN_USAGE_HOME`（覆盖 `~/.qoder-cn`）、`QODER_TOKEN_USAGE_APPDATA`（覆盖应用数据目录）、`QODER_TOKEN_USAGE_CACHE`（解析缓存路径或 `off`）、`QODER_TOKEN_USAGE_STORE`（聚合存储路径或 `off`）、`QODER_TOKEN_USAGE_LANG=zh|en`（工具文本语言）、`QODER_TOKEN_USAGE_NOW`（仅测试用，覆盖当前时间）。
+
+## 兼容性与已知限制
+
+- 依赖 Qoder 应用数据库结构（`chat_session_messages.turn_total_tokens` / `turn_credits` / `payload_json` 等）；表或列缺失时自动跳过对应能力并退化为转录统计。
+- 外部能力调用采用内置工具白名单排除法：若 Qoder 新增内置工具且未加入白名单，可能被计入外部能力调用；若某第三方插件复用核心内置工具同名，则不会被计入。
+- 数据库独有轮次需要读取 `payload_json` 以估算输出占比与外部工具调用；首次刷新会遍历相关 payload（有按哈希的持久缓存），历史体量很大时首次耗时略增。
+- Node.js < 22.5 或 `node:sqlite` 不可用时，数据库相关指标（真实总量、Credits、外部调用）不可用，仅保留转录估算；任务状态退化为按转录文件最近 10 分钟是否有更新判断。
+- 24 个月窗口按自然月计算（当前月 + 之前 23 个月），不是按天滑动；每月 1 日及之后的下一次实际刷新（任务进行、源数据变化或手动刷新）会清除整个最旧月份；长时间完全空闲且无手动刷新时不会主动触发清理。
+- Token 与缓存比例均为本地估算；进行中轮次按上下文比例校准，可能高于或低于真实值。
+- 源数据中已消失的会话历史会由 `usage-store.json` 兜底保留至滚出窗口；若删除该存储目录，则只能重建源数据仍存在且位于窗口内的部分。旧版本存储中缺失的 `externalCalls` 字段按 0 处理，待源数据刷新覆盖。
+- 页面适配 Qoder 桌面端独立视图；是否渲染取决于宿主对 MCP Apps 的支持，Qoder Web 不支持 MCP App 容器。
+- 实际插件安装后的宿主内渲染 / 导入交互需在 Qoder 中确认；本仓库已完成独立预览、Edge 交互测试与 MCP 协议冒烟测试。
+- 自适应与稳定性：模型下拉 / 单模型下拉按选项最长文本动态计算宽度并限制在视口内；图例与长名称省略不撑破布局；大数值卡片自动缩放字号；窗口仅高度变化时不重建 DOM（仅宽度变化才重绘图表），空闲快照不重复渲染；服务端对并发构建串行化、按索引读取数据库 payload 并限制缓存规模。
+
+## 开发与测试
+
+```bash
+# 语法检查
+npm run check
+
+# 合成数据测试：临时 Qoder 目录 + SQLite + 外部能力计数 + MCP stdio + 24 个月滚动清理
+npm run smoke
+
+# 生成独立预览 HTML（演示数据，不含真实用量）
+node scripts/preview.mjs --data demo --out preview.html
+
+# 用本机真实数据生成预览（文件仅保存在本机，注意不要外发）
+node scripts/preview.mjs --data local --out local-preview.html
+
+# 重新打包精简插件 ZIP 与 SHA256SUMS.txt
+npm run package
+```
+
+### 发布流程
+
+1. 同步更新 `.qoder-plugin/plugin.json`、`package.json`、`server/index.mjs` 与 `app/usage.js` 中的版本号。
+2. 更新 `docs/release-notes-<版本>.md` 并运行 `npm run check && npm run smoke && npm run package`。
+3. 提交并推送 `main`，再推送 `v<版本>` 标签；`Release` workflow 会读取已提交的 ZIP 与发布说明并创建 GitHub Release。
+
+问题与建议请通过 [Issues](https://github.com/Roiyaru/qoder-token-usage/issues) 反馈。
+
+## License
+
+[MIT](./LICENSE)
