@@ -4,13 +4,15 @@ import { readFile } from "node:fs/promises";
 import { getUsageOverview, detectInterfaceLanguage } from "./usage.mjs";
 
 const RESOURCE_URI = "ui://qoder-token-usage/usage.html";
-const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.0" };
+const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.1" };
 
 let assetsPromise = null;
 function buildPageHtml(html, script, lang = "zh") {
-  const pageScript = script.replaceAll("</script", "<\\/script");
-  const langBootstrap = `<script>window.__USAGE_LANG__=${JSON.stringify(lang === "en" ? "en" : "zh")};</script>`;
-  return html.replace("/* APP_SCRIPT */", () => `${langBootstrap}\n${pageScript}`);
+  const pageLang = lang === "en" ? "en" : "zh";
+  const pageScript =
+    `window.__USAGE_LANG__=${JSON.stringify(pageLang)};\n` +
+    script.replaceAll("</script", "<\\/script");
+  return html.replace("/* APP_SCRIPT */", () => pageScript);
 }
 function loadAssets() {
   if (!assetsPromise) {

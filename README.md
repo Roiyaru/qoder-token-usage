@@ -143,7 +143,7 @@ npm run package
 
 ### 方式三：手动安装
 
-将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.11.0/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
+将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.11.1/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
 
 ## 使用
 

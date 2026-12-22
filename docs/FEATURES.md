@@ -6,7 +6,7 @@
 | --- | --- |
 | 插件名称 | 模型用量统计 |
 | 插件 ID | `qoder-token-usage` |
-| 当前版本 | 0.11.0 |
+| 当前版本 | 0.11.1 |
 | 作者 | Roiyaru |
 | 协议 | MIT |
 | 适用端 | Qoder CN 桌面端（Windows 已实机验证；macOS / Linux 理论适配，无实机测试） |
@@ -46,7 +46,7 @@
 
 ## 安装与使用
 
-1. 在 Qoder CN 的扩展 / 插件管理中选择本地插件 ZIP，导入 `qoder-token-usage-0.11.0.zip` 并启用。
+1. 在 Qoder CN 的扩展 / 插件管理中选择本地插件 ZIP，导入 `qoder-token-usage-0.11.1.zip` 并启用。
 2. 重载插件或重启 Qoder。
 3. 通过以下入口打开面板：
    - 左侧「更多」菜单 →「模型用量统计」；
@@ -64,7 +64,7 @@
 - 图标：`docs/marketplace-icon.png`（512×512 PNG，< 100KB）
 - 预览图：`docs/preview.png`（浅色）、`docs/preview-dark.png`（深色）
 - 测试说明：`docs/TESTING.md`
-- 更新说明：`docs/release-notes-0.11.0.md`
+- 更新说明：`docs/release-notes-0.11.1.md`
 - 完整文档：`README.md` / `README.en.md`
 
 ## 界面风格说明
