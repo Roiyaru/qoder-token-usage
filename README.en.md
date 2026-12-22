@@ -8,6 +8,8 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Features](docs/FEATURES.md) · [Testing Guide](docs/TESTING.md)
 
+> UI style inspired by the Xiaomi MiMo Open Platform console（界面样式灵感来自于小米MIMO开放平台后台）
+
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -117,6 +119,8 @@ GitHub Actions runs `check` + `smoke` on push/PR (`ci.yml`), and publishes a Git
 Environment variables: `QODER_TOKEN_USAGE_HOME`, `QODER_TOKEN_USAGE_APPDATA`, `QODER_TOKEN_USAGE_CACHE` (`path` or `off`), `QODER_TOKEN_USAGE_STORE` (`path` or `off`), `QODER_TOKEN_USAGE_LANG=zh|en`, `QODER_TOKEN_USAGE_NOW` (tests only).
 
 ## Localization & Cross-Platform Support
+
+- UI style inspired by the Xiaomi MiMo Open Platform console (also shown under the updated timestamp in the dashboard).
 
 - Full Chinese / English UI: follows the Qoder interface language (or force English with `QODER_TOKEN_USAGE_LANG=en`), covering static labels, toolbar, chart tooltips, empty states, errors, tables and CSV headers. English layouts adapt to measured text widths for summary cards, toolbar, metric tabs and bar chart columns to avoid misalignment.
 - Windows: verified on real hardware.

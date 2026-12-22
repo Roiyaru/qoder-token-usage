@@ -8,6 +8,8 @@
 
 [简体中文](README.md) · [English](README.en.md) · [功能说明](docs/FEATURES.md) · [测试说明](docs/TESTING.md)
 
+> 界面样式灵感来自于小米MIMO开放平台后台
+
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -214,6 +216,8 @@ MCP 工具：
 - 自适应与稳定性：模型下拉 / 单模型下拉按选项最长文本动态计算宽度并限制在视口内；图例与长名称省略不撑破布局；大数值卡片自动缩放字号；窗口仅高度变化时不重建 DOM（仅宽度变化才重绘图表），空闲快照不重复渲染；服务端对并发构建串行化、按索引读取数据库 payload 并限制缓存规模。
 
 ## 多语言与跨平台适配
+
+- 界面样式灵感来自于小米MIMO开放平台后台（页面右上角更新时间下方同步标注）。
 
 - 界面完整支持中文 / English：跟随 Qoder 界面语言（亦可用 `QODER_TOKEN_USAGE_LANG=en` 强制英文），包括静态文案、工具栏、图表 tooltip、空状态、错误提示、表格与 CSV 表头；英文下汇总卡片、工具栏、指标 tabs 与柱图列宽会按实际文本宽度自适应，避免错位。
 - Windows：已实机验证。
