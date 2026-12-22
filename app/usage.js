@@ -111,6 +111,101 @@ let lastLayoutWidth = typeof window !== "undefined" ? window.innerWidth : 0;
 let previewMode = Boolean(window.__USAGE_PREVIEW__);
 let pendingCSV = null;
 
+const LANG =
+  String(
+    window.__USAGE_PREVIEW__?.lang ||
+      window.__USAGE_LANG__ ||
+      (typeof navigator === "object" && navigator.language && !String(navigator.language).toLowerCase().startsWith("zh") ? "en" : "zh"),
+  ).toLowerCase() === "en"
+    ? "en"
+    : "zh";
+const t = (zh, en) => (LANG === "en" ? en : zh);
+
+const STATIC_EN = {
+  "模型用量统计": "Model Usage Statistics",
+  "所有数据来源本地简易统计，仅供参考，如有错误，具体调用数据以服务提供方后台数据为准。":
+    "All data is locally estimated for reference only; if inaccurate, refer to your provider's backend data.",
+  "刷新用量数据": "Refresh usage data",
+  "界面样式灵感来自于小米MIMO开放平台后台": "UI style inspired by Xiaomi MiMo Open Platform console",
+  "用量总览": "Usage overview",
+  "累计消耗": "Cumulative consumption",
+  "Credits 消耗": "Credits consumed",
+  "Token 消耗": "Tokens consumed",
+  "Token 历史消耗": "Token history",
+  "实时推理": "Realtime inference",
+  "批量推理": "Batch inference",
+  "输入（命中缓存）Token": "Input (cache hit) tokens",
+  "输入（未命中缓存）Token": "Input (cache miss) tokens",
+  "输出 Token": "Output tokens",
+  "输入缓存命中率": "Input cache hit rate",
+  "外部能力调用次数": "External capability calls",
+  "次": "times",
+  "统计调用其他插件或服务的次数：MCP / 插件工具、联网搜索与抓取、浏览器、图像 / 视频生成、音频转写等模型本身不具备的能力。":
+    "Counts calls to other plugins or services: MCP / plugin tools, web search & fetch, browser, image / video generation, audio transcription and other capabilities not built into the model.",
+  "用量视图": "Usage views",
+  "使用详情": "Usage Details",
+  "月度用量": "Monthly Usage",
+  "筛选与视图": "Filters and view",
+  "时间粒度": "Time granularity",
+  "年": "Year",
+  "月": "Month",
+  "选择统计周期": "Select period",
+  "点击选择统计周期": "Click to select period",
+  "选择月份": "Select month",
+  "选择年月": "Select year and month",
+  "推理类型": "Inference type",
+  "全部推理类型": "All inference types",
+  "模型": "Model",
+  "请选择模型": "Select model",
+  "展示方式": "Display mode",
+  "图表": "Chart",
+  "列表": "List",
+  "导出": "Export",
+  "日期为本地时区，数据来自本机 Qoder 会话记录，数据每5分钟刷新，无任务进行不刷新。":
+    "Dates use local timezone. Data comes from local Qoder session records and refreshes every 5 minutes only while a task is active.",
+  "消耗概览": "Consumption Overview",
+  "总体 Token 消耗": "Total Token Usage",
+  "模型 Token 消耗": "Model Token Usage",
+  "会话 Token 消耗": "Session Token Usage",
+  "项目 Token 消耗": "Project Token Usage",
+  "用量统计": "Usage Statistics",
+  "Token 总消耗": "Total Token Usage",
+  "Token 消耗统计方式": "Token usage mode",
+  "单模型 Token 消耗": "Single Model Token Usage",
+  "选择单模型": "Select model",
+  "请求次数": "Requests",
+  "请求次数统计方式": "Request count mode",
+  "单模型请求次数": "Single Model Requests",
+  "选择单模型（请求次数）": "Select model (requests)",
+  "年度 Token 消耗": "Annual Token Usage",
+  "导出 CSV": "Export CSV",
+  "消耗概览维度": "Consumption overview dimensions",
+  "关闭": "Close",
+  "复制 CSV": "Copy CSV",
+  "下载 CSV": "Download CSV",
+};
+
+function localizeStatic() {
+  if (LANG !== "en") return;
+  document.documentElement.lang = "en";
+  document.title = STATIC_EN["模型用量统计"];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const edits = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const raw = node.nodeValue;
+    const key = raw.trim();
+    if (key && Object.prototype.hasOwnProperty.call(STATIC_EN, key)) edits.push([node, raw.replace(key, STATIC_EN[key])]);
+  }
+  for (const [target, value] of edits) target.nodeValue = value;
+  document.querySelectorAll("[title], [aria-label], [placeholder]").forEach((el) => {
+    for (const attr of ["title", "aria-label", "placeholder"]) {
+      const value = el.getAttribute(attr);
+      if (value && Object.prototype.hasOwnProperty.call(STATIC_EN, value)) el.setAttribute(attr, STATIC_EN[value]);
+    }
+  });
+}
+
 const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 
 function escapeHtml(value) {
@@ -125,6 +220,15 @@ function escapeHtml(value) {
 
 function pad2(value) {
   return String(value).padStart(2, "0");
+}
+
+function monthLabel(month) {
+  const n = Number(month) || 1;
+  return LANG === "en" ? new Date(2000, n - 1, 1).toLocaleString("en-US", { month: "short" }) : `${n}月`;
+}
+
+function yearLabel(year) {
+  return LANG === "en" ? String(year) : `${year} 年`;
 }
 
 function fmtInt(n) {
@@ -227,7 +331,7 @@ function showErrorBanner(message) {
     el.setAttribute("role", "alert");
     els.app.insertBefore(el, els.app.firstChild);
   }
-  el.innerHTML = `<strong>无法读取用量数据</strong>${escapeHtml(message)}`;
+  el.innerHTML = `<strong>${t("无法读取用量数据", "Unable to read usage data")}</strong>${escapeHtml(message)}`;
 }
 
 function clearErrorBanner() {
@@ -240,7 +344,7 @@ function firstText(result) {
 }
 
 function emptyHTML(extraClass = "") {
-  return `<div class="empty ${extraClass}">${EMPTY_ICON}<span>暂无数据</span></div>`;
+  return `<div class="empty ${extraClass}">${EMPTY_ICON}<span>${t("暂无数据", "No data")}</span></div>`;
 }
 
 function emptyAgg() {
@@ -268,7 +372,7 @@ function currentPeriod() {
 }
 
 function periodLabel() {
-  return state.gran === "year" ? `${state.yearPeriod} 年` : state.monthPeriod;
+  return state.gran === "year" ? yearLabel(state.yearPeriod) : state.monthPeriod;
 }
 
 function filterRows(gran, period, predicate) {
@@ -335,7 +439,7 @@ function buildMonthSeries(rows, year) {
   const out = [];
   for (let month = 1; month <= 12; month += 1) {
     const key = `${year}-${pad2(month)}`;
-    out.push({ key, label: `${month}月`, fullLabel: key, agg: map.get(key) || emptyAgg() });
+    out.push({ key, label: monthLabel(month), fullLabel: key, agg: map.get(key) || emptyAgg() });
   }
   return out;
 }
@@ -348,15 +452,15 @@ function groupRows(rows, kind) {
     let sub = "";
     if (kind === "model") {
       key = row.m;
-      label = payload.models[row.m] || "未知模型";
+      label = payload.models[row.m] || t("未知模型", "Unknown model");
     } else if (kind === "session") {
       const session = payload.sessions[row.s] || {};
       key = row.s;
-      label = session.title || `会话 ${String(session.id || "").slice(0, 8)}`;
+      label = session.title || t(`会话 ${String(session.id || "").slice(0, 8)}`, `Session ${String(session.id || "").slice(0, 8)}`);
       sub = session.project || "";
     } else {
       key = row.p;
-      label = payload.projects[row.p] || "本地项目";
+      label = payload.projects[row.p] || t("本地项目", "Local project");
     }
     let item = map.get(key);
     if (!item) {
@@ -369,10 +473,10 @@ function groupRows(rows, kind) {
   }
   const list = [...map.values()];
   for (const item of list) {
-    const modelNames = [...item.models].map((idx) => payload.models[idx] || "未知模型");
-    if (kind === "model") item.sub = `${item.sessions.size} 个会话 · ${fmtInt(item.agg.turns)} 轮`;
+    const modelNames = [...item.models].map((idx) => payload.models[idx] || t("未知模型", "Unknown model"));
+    if (kind === "model") item.sub = t(`${item.sessions.size} 个会话 · ${fmtInt(item.agg.turns)} 轮`, `${item.sessions.size} session${item.sessions.size === 1 ? "" : "s"} · ${fmtInt(item.agg.turns)} turns`);
     else if (kind === "session") item.sub = `${item.sub}${item.sub ? " · " : ""}${modelNames.join(" / ")}`;
-    else item.sub = `${item.sessions.size} 个会话 · ${modelNames.length} 个模型`;
+    else item.sub = t(`${item.sessions.size} 个会话 · ${modelNames.length} 个模型`, `${item.sessions.size} session${item.sessions.size === 1 ? "" : "s"} · ${modelNames.length} model${modelNames.length === 1 ? "" : "s"}`);
   }
   list.sort((a, b) => b.agg.tokens - a.agg.tokens || b.agg.requests - a.agg.requests || a.label.localeCompare(b.label));
   return list;
@@ -402,7 +506,7 @@ function tableHTML(headers, rowsHtml, totalHtml, footLeft, footRight) {
 function setEmpty(body, emptyEl, message) {
   body.innerHTML = "";
   if (emptyEl) {
-    emptyEl.innerHTML = `${EMPTY_ICON}<span>${escapeHtml(message || "暂无数据")}</span>`;
+    emptyEl.innerHTML = `${EMPTY_ICON}<span>${escapeHtml(message || t("暂无数据", "No data"))}</span>`;
     emptyEl.hidden = false;
   }
 }
@@ -414,36 +518,58 @@ function clearEmpty(emptyEl) {
 }
 
 function renderSummary() {
-  const t = payload.totals;
-  els.totalCredits.textContent = fmtCompactCredits(t.credits);
-  els.leftTotalTokens.textContent = fmtCompactTokens(t.tokens);
-  els.totalTokens.textContent = fmtInt(t.tokens);
+  const tot = payload.totals;
+  els.totalCredits.textContent = fmtCompactCredits(tot.credits);
+  els.leftTotalTokens.textContent = fmtCompactTokens(tot.tokens);
+  els.totalTokens.textContent = fmtInt(tot.tokens);
   const retentionMonths = Number(payload.retention?.months) || 24;
-  els.noteRetention.textContent = `本插件只记录最近${retentionMonths}个月的数据，超出期限数据自动滚动清除。`;
-  els.valRtCached.textContent = fmtInt(t.realtime?.inputCached);
-  els.valRtUncached.textContent = fmtInt(t.realtime?.inputUncached);
-  els.valRtOutput.textContent = fmtInt(t.realtime?.output);
-  els.valBatchCached.textContent = fmtInt(t.batch?.inputCached);
-  els.valBatchUncached.textContent = fmtInt(t.batch?.inputUncached);
-  els.valBatchOutput.textContent = fmtInt(t.batch?.output);
-  els.valRtHit.textContent = fmtHitRate(t.realtime?.inputCached, t.realtime?.inputUncached);
-  els.valBatchHit.textContent = fmtHitRate(t.batch?.inputCached, t.batch?.inputUncached);
-  els.valExternal.textContent = fmtInt(t.externalCalls);
+  els.noteRetention.textContent =
+    LANG === "en"
+      ? `This plugin keeps only the last ${retentionMonths} months of data; older records are rolled off automatically.`
+      : `本插件只记录最近${retentionMonths}个月的数据，超出期限数据自动滚动清除。`;
+  els.valRtCached.textContent = fmtInt(tot.realtime?.inputCached);
+  els.valRtUncached.textContent = fmtInt(tot.realtime?.inputUncached);
+  els.valRtOutput.textContent = fmtInt(tot.realtime?.output);
+  els.valBatchCached.textContent = fmtInt(tot.batch?.inputCached);
+  els.valBatchUncached.textContent = fmtInt(tot.batch?.inputUncached);
+  els.valBatchOutput.textContent = fmtInt(tot.batch?.output);
+  els.valRtHit.textContent = fmtHitRate(tot.realtime?.inputCached, tot.realtime?.inputUncached);
+  els.valBatchHit.textContent = fmtHitRate(tot.batch?.inputCached, tot.batch?.inputUncached);
+  els.valExternal.textContent = fmtInt(tot.externalCalls);
   const updated = fmtDateTime(payload.generatedAt);
-  els.updatedAt.textContent = updated ? `更新于 ${updated}` : "";
+  els.updatedAt.textContent = updated ? t(`更新于 ${updated}`, `Updated ${updated}`) : "";
   els.updatedAt.title =
-    `自动刷新：每5分钟检查一次，有任务进行或数据有更新时刷新，无任务进行不刷新 · ` +
-    `${fmtInt(t.sessions)} 个会话 · ${fmtInt(t.models)} 个模型 · ${fmtInt(t.turns)} 轮 / ${fmtInt(t.requests)} 次请求 · 仅保留最近 ${retentionMonths} 个月`;
-  els.totalTokens.title = "已完成轮次取 Qoder 数据库真实总量；进行中轮次为本地估算并校准";
-  els.leftTotalTokens.title = `本地 Token 消耗精确值：${fmtInt(t.tokens)}（${els.totalTokens.title}）`;
-  els.valRtCached.title = "本地估算：后续请求重复使用的上下文";
-  els.valRtUncached.title = "本地估算：每次请求新增的上下文";
-  els.valRtOutput.title = "本地估算：模型生成的可见输出";
-  const hitTitle = "输入缓存命中率 = 命中缓存 Token ÷（命中缓存 Token + 未命中缓存 Token）";
+    (LANG === "en"
+      ? `Auto refresh: checks every 5 minutes, refreshes only while a task is active or data changed · `
+      : `自动刷新：每5分钟检查一次，有任务进行或数据有更新时刷新，无任务进行不刷新 · `) +
+    (LANG === "en"
+      ? `${fmtInt(tot.sessions)} sessions · ${fmtInt(tot.models)} models · ${fmtInt(tot.turns)} turns / ${fmtInt(tot.requests)} requests · keeps the last ${retentionMonths} months`
+      : `${fmtInt(tot.sessions)} 个会话 · ${fmtInt(tot.models)} 个模型 · ${fmtInt(tot.turns)} 轮 / ${fmtInt(tot.requests)} 次请求 · 仅保留最近 ${retentionMonths} 个月`);
+  els.totalTokens.title = t(
+    "已完成轮次取 Qoder 数据库真实总量；进行中轮次为本地估算并校准",
+    "Completed turns use real totals from the Qoder database; in-progress turns are locally estimated and calibrated",
+  );
+  els.leftTotalTokens.title = t(
+    `本地 Token 消耗精确值：${fmtInt(tot.tokens)}（${els.totalTokens.title}）`,
+    `Exact local token consumption: ${fmtInt(tot.tokens)} (${els.totalTokens.title})`,
+  );
+  els.valRtCached.title = t("本地估算：后续请求重复使用的上下文", "Local estimate: context reused by later requests");
+  els.valRtUncached.title = t("本地估算：每次请求新增的上下文", "Local estimate: context added by each request");
+  els.valRtOutput.title = t("本地估算：模型生成的可见输出", "Local estimate: visible output generated by the model");
+  const hitTitle = t(
+    "输入缓存命中率 = 命中缓存 Token ÷（命中缓存 Token + 未命中缓存 Token）",
+    "Input cache hit rate = cached input tokens ÷ (cached input tokens + uncached input tokens)",
+  );
   els.valRtHit.title = hitTitle;
   els.valBatchHit.title = hitTitle;
-  els.valExternal.title = "模型本身不具备的能力调用其他插件或服务的次数（MCP、插件、联网搜索、抓取、生成服务等）";
-  els.totalCredits.title = `Qoder 实扣 Credits 累计精确值：${fmtCredits(t.credits)}（仅作计数，不换算成货币）`;
+  els.valExternal.title = t(
+    "模型本身不具备的能力调用其他插件或服务的次数（MCP、插件、联网搜索、抓取、生成服务等）",
+    "Calls to other plugins or services for capabilities not built into the model (MCP, plugins, web search, fetch, generation services, etc.)",
+  );
+  els.totalCredits.title = t(
+    `Qoder 实扣 Credits 累计精确值：${fmtCredits(tot.credits)}（仅作计数，不换算成货币）`,
+    `Exact total Qoder credits deducted: ${fmtCredits(tot.credits)} (counting only, no currency conversion)`,
+  );
   fitValueText(els.totalCredits);
   fitValueText(els.leftTotalTokens);
 }
@@ -452,7 +578,7 @@ function populateModels() {
   const names = Array.isArray(payload.models) ? payload.models : [];
   const current = state.model;
   els.modelSelect.innerHTML =
-    `<option value="all">请选择模型</option>` +
+    `<option value="all">${t("请选择模型", "Select model")}</option>` +
     names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
   if (current !== "all" && names.includes(current)) {
     els.modelSelect.value = current;
@@ -501,10 +627,10 @@ function syncControls() {
   fitSelectWidth(els.requestsModelSelect, 170, 380);
 
   const expected = gran === "year" ? state.yearPeriod : state.monthPeriod;
+  const periodLabelText = gran === "year" ? t("选择年份", "Select year") : t("选择月份", "Select month");
   els.periodInput.value = expected;
-  const periodLabelText = gran === "year" ? "选择年份" : "选择月份";
   els.periodInput.setAttribute("aria-label", periodLabelText);
-  els.periodInput.title = `点击${periodLabelText}`;
+  els.periodInput.title = t(`点击${periodLabelText}`, `Click to ${periodLabelText.toLowerCase()}`);
   els.periodBtn.title = periodLabelText;
   els.periodBtn.setAttribute("aria-label", periodLabelText);
   els.tabUsage.hidden = state.tab !== "usage";
@@ -544,9 +670,9 @@ function bindChartTooltip(svg, series) {
     if (!item) return;
     els.chartTip.innerHTML =
       `<b>${escapeHtml(item.fullLabel)}</b><br>` +
-      `Token 消耗：${escapeHtml(fmtInt(item.agg.tokens))}<br>` +
-      `请求次数：${escapeHtml(fmtInt(item.agg.requests))}<br>` +
-      `轮次：${escapeHtml(fmtInt(item.agg.turns))}`;
+      `${escapeHtml(t("Token 消耗", "Token usage"))}：${escapeHtml(fmtInt(item.agg.tokens))}<br>` +
+      `${escapeHtml(t("请求次数", "Requests"))}：${escapeHtml(fmtInt(item.agg.requests))}<br>` +
+      `${escapeHtml(t("轮次", "Turns"))}：${escapeHtml(fmtInt(item.agg.turns))}`;
     els.chartTip.hidden = false;
     positionTip(clientX, clientY);
   };
@@ -605,7 +731,10 @@ function drawTrendChart(container, series, options = {}) {
     if (value > 0) {
       const h = Math.max(2, (value / niceMax) * plotH);
       const y = baseY - h;
-      const aria = `${item.fullLabel} Token 消耗 ${fmtInt(value)}，请求 ${fmtInt(item.agg.requests)} 次`;
+      const aria = t(
+        `${item.fullLabel} Token 消耗 ${fmtInt(value)}，请求 ${fmtInt(item.agg.requests)} 次`,
+        `${item.fullLabel} token usage ${fmtInt(value)}, ${fmtInt(item.agg.requests)} requests`,
+      );
       parts.push(
         `<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" data-idx="${i}" tabindex="0" role="img" aria-label="${escapeHtml(aria)}"><title>${escapeHtml(aria)}</title></rect>`,
       );
@@ -620,19 +749,23 @@ function drawTrendChart(container, series, options = {}) {
   });
 
   container.innerHTML =
-    `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="${escapeHtml(options.ariaLabel || "Token 消耗柱状图")}">` +
+    `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="${escapeHtml(options.ariaLabel || t("Token 消耗柱状图", "Token usage bar chart"))}">` +
     parts.join("") +
     `</svg>`;
   bindChartTooltip(container.querySelector("svg"), series);
 }
 
-function hbarsHTML(items, maxItems = 10) {
-  const shown = items.slice(0, maxItems);
-  const max = Math.max(...shown.map((item) => item.agg.tokens), 1e-9);
-  const rows = shown
+function hbarsHTML(items) {
+  const max = Math.max(...items.map((item) => item.agg.tokens), 1e-9);
+  const rows = items
     .map((item) => {
       const pct = Math.max(0.6, (item.agg.tokens / max) * 100);
-      const title = `${item.label} · ${fmtInt(item.agg.tokens)} Token · ${fmtInt(item.agg.requests)} 次请求`;
+      const hitRate = fmtHitRate(item.agg.cached, item.agg.uncached);
+      const title =
+        `${item.label}\n` +
+        `${t("Token 总数", "Total tokens")}：${fmtInt(item.agg.tokens)}\n` +
+        `${t("输入缓存命中数", "Cached input tokens")}：${fmtInt(item.agg.cached)}\n` +
+        `${t("输入缓存命中率", "Input cache hit rate")}：${hitRate}`;
       return (
         `<div class="hbar-row" title="${escapeHtml(title)}">` +
         `<div class="hbar-label">${escapeHtml(item.label)}<span class="hbar-sub">${escapeHtml(item.sub || "")}</span></div>` +
@@ -642,21 +775,17 @@ function hbarsHTML(items, maxItems = 10) {
       );
     })
     .join("");
-  const note =
-    items.length > maxItems
-      ? `<div class="hbar-note">仅显示前 ${maxItems} 项，共 ${items.length} 项；切换「列表」查看全部。</div>`
-      : "";
-  return `<div class="hbars">${rows}</div>${note}`;
+  return `<div class="hbars-scroll"><div class="hbars">${rows}</div></div>`;
 }
 
 function dimensionTableHTML(items, total, labelHeader) {
   const headers = [
     { label: labelHeader },
-    { label: "请求次数", num: true },
-    { label: "命中缓存 Token", num: true },
-    { label: "未命中缓存 Token", num: true },
-    { label: "输出 Token", num: true },
-    { label: "总 Token", num: true },
+    { label: t("请求次数", "Requests"), num: true },
+    { label: t("命中缓存 Token", "Cached input tokens"), num: true },
+    { label: t("未命中缓存 Token", "Uncached input tokens"), num: true },
+    { label: t("输出 Token", "Output tokens"), num: true },
+    { label: t("总 Token", "Total tokens"), num: true },
   ];
   const rowsHtml = items
     .map(
@@ -670,28 +799,31 @@ function dimensionTableHTML(items, total, labelHeader) {
     )
     .join("");
   const totalHtml =
-    `<td>合计</td>` +
+    `<td>${t("合计", "Total")}</td>` +
     `<td class="num">${fmtInt(total.requests)}</td>` +
     `<td class="num">${fmtInt(total.cached)}</td>` +
     `<td class="num">${fmtInt(total.uncached)}</td>` +
     `<td class="num">${fmtInt(total.output)}</td>` +
     `<td class="num">${fmtInt(total.tokens)}</td>`;
-  const footLeft = `统计周期：${periodLabel()} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`;
-  const footRight = "Token 与缓存拆分为本地估算 · 不换算成货币";
+  const footLeft = t(
+    `统计周期：${periodLabel()} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`,
+    `Period: ${periodLabel()} · ${fmtInt(total.turns)} turns / ${fmtInt(total.requests)} requests`,
+  );
+  const footRight = t("Token 与缓存拆分为本地估算 · 不换算成货币", "Token and cache splits are local estimates · no currency conversion");
   return tableHTML(headers, rowsHtml, totalHtml, footLeft, footRight);
 }
 
 function trendListTableHTML(series, total) {
   const active = series.filter((item) => item.agg.turns > 0 || item.agg.tokens > 0);
   if (!active.length) return emptyHTML();
-  const labelHeader = state.gran === "year" ? "月份" : "日期";
+  const labelHeader = state.gran === "year" ? t("月份", "Month") : t("日期", "Date");
   const headers = [
     { label: labelHeader },
-    { label: "请求次数", num: true },
-    { label: "命中缓存 Token", num: true },
-    { label: "未命中缓存 Token", num: true },
-    { label: "输出 Token", num: true },
-    { label: "总 Token", num: true },
+    { label: t("请求次数", "Requests"), num: true },
+    { label: t("命中缓存 Token", "Cached input tokens"), num: true },
+    { label: t("未命中缓存 Token", "Uncached input tokens"), num: true },
+    { label: t("输出 Token", "Output tokens"), num: true },
+    { label: t("总 Token", "Total tokens"), num: true },
   ];
   const rowsHtml = active
     .map(
@@ -705,15 +837,39 @@ function trendListTableHTML(series, total) {
     )
     .join("");
   const totalHtml =
-    `<td>合计</td>` +
+    `<td>${t("合计", "Total")}</td>` +
     `<td class="num">${fmtInt(total.requests)}</td>` +
     `<td class="num">${fmtInt(total.cached)}</td>` +
     `<td class="num">${fmtInt(total.uncached)}</td>` +
     `<td class="num">${fmtInt(total.output)}</td>` +
     `<td class="num">${fmtInt(total.tokens)}</td>`;
-  const footLeft = `统计周期：${periodLabel()} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`;
-  const footRight = "Token 与缓存拆分为本地估算 · 不换算成货币";
+  const footLeft = t(
+    `统计周期：${periodLabel()} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`,
+    `Period: ${periodLabel()} · ${fmtInt(total.turns)} turns / ${fmtInt(total.requests)} requests`,
+  );
+  const footRight = t("Token 与缓存拆分为本地估算 · 不换算成货币", "Token and cache splits are local estimates · no currency conversion");
   return tableHTML(headers, rowsHtml, totalHtml, footLeft, footRight);
+}
+
+function alignBillChart() {
+  const body = els.billBody;
+  body.style.removeProperty("--bill-col-label");
+  body.style.removeProperty("--bill-inset-right");
+  if (!body.querySelector(".bill-chart")) return;
+  const head = body.closest(".bill-panel")?.querySelector(".panel-head");
+  const summary = head?.querySelector(".panel-summary");
+  const tabs = els.metricTabs;
+  if (!head || !summary || !tabs) return;
+  const bodyRect = body.getBoundingClientRect();
+  const summaryRect = summary.getBoundingClientRect();
+  const tabsRect = tabs.getBoundingClientRect();
+  if (!bodyRect.width || tabsRect.top >= summaryRect.bottom - 4) return;
+  const gap = 24;
+  const labelCol = Math.max(0, summaryRect.right - bodyRect.left + gap);
+  const rightInset = Math.max(0, bodyRect.right - tabsRect.left + gap - 10);
+  if (bodyRect.width - labelCol - rightInset < 200) return;
+  body.style.setProperty("--bill-col-label", `${Math.round(labelCol)}px`);
+  body.style.setProperty("--bill-inset-right", `${Math.round(rightInset)}px`);
 }
 
 function renderUsageView() {
@@ -721,7 +877,12 @@ function renderUsageView() {
   const period = currentPeriod();
   const rows = rowsFor(gran, period);
   const metric = state.metric;
-  const metricName = { total: "总体 Token 消耗", model: "模型 Token 消耗", session: "会话 Token 消耗", project: "项目 Token 消耗" }[metric];
+  const metricName = {
+    total: t("总体 Token 消耗", "Total Token Usage"),
+    model: t("模型 Token 消耗", "Model Token Usage"),
+    session: t("会话 Token 消耗", "Session Token Usage"),
+    project: t("项目 Token 消耗", "Project Token Usage"),
+  }[metric];
   els.billMetricLabel.textContent = metricName;
 
   const total = sumRows(rows);
@@ -740,7 +901,7 @@ function renderUsageView() {
       els.billBody.innerHTML = `<div class="chart-wrap" id="chart-wrap"></div>`;
       drawTrendChart(els.billBody.querySelector("#chart-wrap"), series, {
         granularity: gran,
-        ariaLabel: `${periodLabel()} Token 消耗趋势`,
+        ariaLabel: t(`${periodLabel()} Token 消耗趋势`, `${periodLabel()} token usage trend`),
       });
     } else {
       els.billBody.innerHTML = trendListTableHTML(series, total);
@@ -751,17 +912,18 @@ function renderUsageView() {
   const kind = metric;
   const items = groupRows(rows, kind);
   if (state.view === "chart") {
-    els.billBody.innerHTML = `<div class="chart-wrap">${hbarsHTML(items, 10)}</div>`;
+    els.billBody.innerHTML = `<div class="chart-wrap bill-chart">${hbarsHTML(items)}</div>`;
+    alignBillChart();
     return;
   }
-  const labelHeader = { model: "模型", session: "会话", project: "项目" }[kind];
+  const labelHeader = { model: t("模型", "Model"), session: t("会话", "Session"), project: t("项目", "Project") }[kind];
   els.billBody.innerHTML = dimensionTableHTML(items, total, labelHeader);
 }
 
 const USAGE_TOTAL_COLOR = "#58aaa6";
 const USAGE_MODEL_COLORS = ["#9fd67a", "#8e82d8", "#f0b46a", "#67b6e6", "#e58fb0", "#7fcfc9"];
 const USAGE_OTHER_COLOR = "#b8b8b8";
-const USAGE_OTHER_NAME = "其他";
+const USAGE_OTHER_NAME = "__other__";
 
 function usageModelColor(name, index) {
   if (name === USAGE_OTHER_NAME) return USAGE_OTHER_COLOR;
@@ -776,7 +938,7 @@ function buildUsageChartData(rows, gran, period, metric = "tokens") {
   const colorTotals = new Map();
   for (const row of rows) {
     const key = row.d;
-    const name = payload.models[row.m] || "未知模型";
+    const name = payload.models[row.m] || t("未知模型", "Unknown model");
     const value = Math.max(0, Number(row[field]) || 0);
     let bucket = byKey.get(key);
     if (!bucket) {
@@ -823,14 +985,18 @@ function buildUsageChartData(rows, gran, period, metric = "tokens") {
   return { points, allModels, displayModels, colorMap, modelTotals, totalColor: USAGE_TOTAL_COLOR, metric, granularity: gran };
 }
 
+function usageOtherLabel(name) {
+  return name === USAGE_OTHER_NAME ? t("其他", "Other") : name;
+}
+
 function usageLineLabel(metric, mode, selectedModel) {
   if (mode === "model") return selectedModel;
-  return metric === "requests" ? "请求次数" : "Token 总消耗";
+  return metric === "requests" ? t("请求次数", "Requests") : t("Token 总消耗", "Total Token Usage");
 }
 
 function buildUsageLegendHTML(data, mode, selectedModel) {
   const item = (label, color, type) =>
-    `<span class="usage-legend-item" style="--legend-color:${color}" title="${escapeHtml(label)}"><span class="usage-legend-${type}"></span><span class="usage-legend-text">${escapeHtml(label)}</span></span>`;
+    `<span class="usage-legend-item" style="--legend-color:${color}" title="${escapeHtml(usageOtherLabel(label))}"><span class="usage-legend-${type}"></span><span class="usage-legend-text">${escapeHtml(usageOtherLabel(label))}</span></span>`;
   if (mode === "model") {
     return item(selectedModel, data.colorMap.get(selectedModel) || USAGE_TOTAL_COLOR, "line");
   }
@@ -884,11 +1050,14 @@ function bindUsageTooltip(svg, data, mode, selectedModel, centerX, metric = "tok
         `<span class="tip-val">${escapeHtml(fmtInt(point.total))}</span></div>`;
       rowsHtml += data.displayModels
         .map((name) => {
+          const value = point.models.get(name) || 0;
+          if (!(value > 0)) return "";
           const color = data.colorMap.get(name) || USAGE_MODEL_COLORS[0];
+          const displayName = usageOtherLabel(name);
           return (
             `<div class="tip-row"><span class="tip-swatch" style="background:${color}"></span>` +
-            `<span class="tip-label" title="${escapeHtml(name)}">${escapeHtml(name)}</span>` +
-            `<span class="tip-val">${escapeHtml(fmtInt(point.models.get(name) || 0))}</span></div>`
+            `<span class="tip-label" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>` +
+            `<span class="tip-val">${escapeHtml(fmtInt(value))}</span></div>`
           );
         })
         .join("");
@@ -956,11 +1125,12 @@ function drawUsageChart(container, data, mode, selectedModel, metric = "tokens")
       for (const name of data.displayModels) {
         const value = point.models.get(name) || 0;
         if (!(value > 0)) continue;
-        const h = (value / niceMax) * plotH;
+        const rawH = (value / niceMax) * plotH;
+        const h = Math.min(plotH, Math.max(2, rawH));
         const y = stackY - h;
         const color = data.colorMap.get(name) || USAGE_MODEL_COLORS[0];
         parts.push(
-          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${color}" opacity="0.74" pointer-events="none"/>`,
+          `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(1.5, h / 2).toFixed(1)}" fill="${color}" opacity="0.74" pointer-events="none"/>`,
         );
         stackY = y;
       }
@@ -1034,13 +1204,16 @@ function drawUsageChart(container, data, mode, selectedModel, metric = "tokens")
   const trendName =
     mode === "model"
       ? metric === "requests"
-        ? `${selectedModel} 请求次数`
-        : `${selectedModel} Token 消耗`
+        ? t(`${selectedModel} 请求次数`, `${selectedModel} requests`)
+        : t(`${selectedModel} Token 消耗`, `${selectedModel} token usage`)
       : metric === "requests"
-        ? "请求次数"
-        : "Token 总消耗";
-  const unit = metric === "requests" ? "次" : "Tokens";
-  const ariaLabel = `${trendName}趋势图，合计 ${fmtInt(totalValue)} ${unit}`;
+        ? t("请求次数", "Requests")
+        : t("Token 总消耗", "Total Token Usage");
+  const unit = metric === "requests" ? t("次", "times") : "Tokens";
+  const ariaLabel = t(
+    `${trendName}趋势图，合计 ${fmtInt(totalValue)} ${unit}`,
+    `${trendName} trend chart, total ${fmtInt(totalValue)} ${unit}`,
+  );
   container.innerHTML =
     `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(ariaLabel)}">` +
     parts.join("") +
@@ -1070,24 +1243,25 @@ function renderUsageSection() {
   els.usageMetricUnit.textContent = "Tokens";
 
   if (!hasData || !data) {
-    els.usageMetricLabel.textContent = state.usageMode === "model" ? "单模型 Token 消耗" : "Token 总消耗";
+    els.usageMetricLabel.textContent =
+      state.usageMode === "model" ? t("单模型 Token 消耗", "Single Model Token Usage") : t("Token 总消耗", "Total Token Usage");
     els.usageMetricValue.textContent = "0";
     els.usageBody.innerHTML = emptyHTML("usage-empty");
     return;
   }
 
   if (state.usageMode === "model") {
-    els.usageMetricLabel.textContent = "单模型 Token 消耗";
+    els.usageMetricLabel.textContent = t("单模型 Token 消耗", "Single Model Token Usage");
     els.usageMetricValue.textContent = fmtInt(data.modelTotals.get(state.usageModel) || 0);
   } else {
-    els.usageMetricLabel.textContent = "Token 总消耗";
+    els.usageMetricLabel.textContent = t("Token 总消耗", "Total Token Usage");
     els.usageMetricValue.textContent = fmtInt(total.tokens);
   }
   hideChartTip();
   els.usageBody.innerHTML =
     `<div class="usage-legend">${buildUsageLegendHTML(data, state.usageMode, state.usageModel)}</div>` +
     `<div class="usage-chart-wrap" id="usage-chart"></div>` +
-    `<div class="usage-foot"><span>统计周期：${escapeHtml(periodLabel())}</span><span>Token 与缓存拆分为本地估算 · 不换算成货币</span></div>`;
+    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span><span>${escapeHtml(t("Token 与缓存拆分为本地估算 · 不换算成货币", "Token and cache splits are local estimates · no currency conversion"))}</span></div>`;
   drawUsageChart(els.usageBody.querySelector("#usage-chart"), data, state.usageMode, state.usageModel, "tokens");
 }
 
@@ -1110,27 +1284,28 @@ function renderRequestsSection() {
   if (state.requestModel !== "all") els.requestsModelSelect.value = state.requestModel;
   els.requestsModelWrap.hidden = state.requestMode !== "model" || !hasData;
   fitSelectWidth(els.requestsModelSelect, 170, 380);
-  els.requestsMetricUnit.textContent = "次";
+  els.requestsMetricUnit.textContent = t("次", "times");
 
   if (!hasData || !data) {
-    els.requestsMetricLabel.textContent = state.requestMode === "model" ? "单模型请求次数" : "请求次数";
+    els.requestsMetricLabel.textContent =
+      state.requestMode === "model" ? t("单模型请求次数", "Single Model Requests") : t("请求次数", "Requests");
     els.requestsMetricValue.textContent = "0";
     els.requestsBody.innerHTML = emptyHTML("usage-empty");
     return;
   }
 
   if (state.requestMode === "model") {
-    els.requestsMetricLabel.textContent = "单模型请求次数";
+    els.requestsMetricLabel.textContent = t("单模型请求次数", "Single Model Requests");
     els.requestsMetricValue.textContent = fmtInt(data.modelTotals.get(state.requestModel) || 0);
   } else {
-    els.requestsMetricLabel.textContent = "请求次数";
+    els.requestsMetricLabel.textContent = t("请求次数", "Requests");
     els.requestsMetricValue.textContent = fmtInt(total.requests);
   }
   hideChartTip();
   els.requestsBody.innerHTML =
     `<div class="usage-legend">${buildUsageLegendHTML(data, state.requestMode, state.requestModel)}</div>` +
     `<div class="usage-chart-wrap" id="requests-chart"></div>` +
-    `<div class="usage-foot"><span>统计周期：${escapeHtml(periodLabel())}</span><span>按模型请求次数统计 · 与用量统计同一筛选条件</span></div>`;
+    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span><span>${escapeHtml(t("按模型请求次数统计 · 与用量统计同一筛选条件", "Counted per model · same filters as Usage Statistics"))}</span></div>`;
   drawUsageChart(els.requestsBody.querySelector("#requests-chart"), data, state.requestMode, state.requestModel, "requests");
 }
 
@@ -1140,7 +1315,7 @@ function renderMonthlyView() {
   const period = gran === "year" ? year : state.monthPeriod;
   const rows = rowsFor(gran, period);
   const total = sumRows(rows);
-  els.monthlySummaryLabel.textContent = gran === "year" ? "年度 Token 消耗" : "月度 Token 消耗";
+  els.monthlySummaryLabel.textContent = gran === "year" ? t("年度 Token 消耗", "Annual Token Usage") : t("月度 Token 消耗", "Monthly Token Usage");
   els.monthlySummaryValue.textContent = fmtInt(total.tokens);
   hideChartTip();
 
@@ -1155,27 +1330,27 @@ function renderMonthlyView() {
     series = buildMonthSeries(rows, year);
   } else {
     const monthNumber = Number(state.monthPeriod.slice(5, 7));
-    series = [{ key: state.monthPeriod, label: `${monthNumber}月`, fullLabel: state.monthPeriod, agg: total }];
+    series = [{ key: state.monthPeriod, label: monthLabel(monthNumber), fullLabel: state.monthPeriod, agg: total }];
   }
 
   if (state.view === "chart") {
     els.monthlyBody.innerHTML = `<div class="chart-wrap" id="monthly-chart"></div>`;
     drawTrendChart(els.monthlyBody.querySelector("#monthly-chart"), series, {
       granularity: "month",
-      ariaLabel: `${gran === "year" ? year : period} 月度 Token 消耗`,
+      ariaLabel: t(`${gran === "year" ? year : period} 月度 Token 消耗`, `${gran === "year" ? year : period} monthly token usage`),
     });
     return;
   }
 
   const active = series.filter((item) => item.agg.turns > 0 || item.agg.tokens > 0);
   const headers = [
-    { label: "月份" },
-    { label: "请求次数", num: true },
-    { label: "命中缓存 Token", num: true },
-    { label: "未命中缓存 Token", num: true },
-    { label: "输出 Token", num: true },
-    { label: "总 Token", num: true },
-    { label: "占比", num: true },
+    { label: t("月份", "Month") },
+    { label: t("请求次数", "Requests"), num: true },
+    { label: t("命中缓存 Token", "Cached input tokens"), num: true },
+    { label: t("未命中缓存 Token", "Uncached input tokens"), num: true },
+    { label: t("输出 Token", "Output tokens"), num: true },
+    { label: t("总 Token", "Total tokens"), num: true },
+    { label: t("占比", "Share"), num: true },
   ];
   const rowsHtml = active
     .map((item) => {
@@ -1192,15 +1367,18 @@ function renderMonthlyView() {
     })
     .join("");
   const totalHtml =
-    `<td>合计</td>` +
+    `<td>${t("合计", "Total")}</td>` +
     `<td class="num">${fmtInt(total.requests)}</td>` +
     `<td class="num">${fmtInt(total.cached)}</td>` +
     `<td class="num">${fmtInt(total.uncached)}</td>` +
     `<td class="num">${fmtInt(total.output)}</td>` +
     `<td class="num">${fmtInt(total.tokens)}</td>` +
     `<td class="num">100.0%</td>`;
-  const footLeft = `统计范围：${gran === "year" ? `${year} 年` : state.monthPeriod} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`;
-  const footRight = "Token 与缓存拆分为本地估算 · 不换算成货币";
+  const footLeft = t(
+    `统计范围：${gran === "year" ? yearLabel(year) : state.monthPeriod} · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`,
+    `Range: ${gran === "year" ? year : state.monthPeriod} · ${fmtInt(total.turns)} turns / ${fmtInt(total.requests)} requests`,
+  );
+  const footRight = t("Token 与缓存拆分为本地估算 · 不换算成货币", "Token and cache splits are local estimates · no currency conversion");
   els.monthlyBody.innerHTML = tableHTML(headers, rowsHtml, totalHtml, footLeft, footRight);
 }
 
@@ -1220,10 +1398,10 @@ function renderAll() {
 }
 
 function applyPayload(result) {
-  if (result?.isError) throw new Error(firstText(result) || "服务器返回错误。");
+  if (result?.isError) throw new Error(firstText(result) || t("服务器返回错误。", "Server returned an error."));
   const data = result?.structuredContent;
   if (!data || typeof data !== "object" || !data.totals || !Array.isArray(data.rows) || !Array.isArray(data.models)) {
-    throw new Error("用量数据无效。");
+    throw new Error(t("用量数据无效。", "Invalid usage data."));
   }
   const changed = !payload || payload.generatedAt !== data.generatedAt;
   payload = data;
@@ -1251,7 +1429,7 @@ function receive(event) {
     if (!("error" in message) && !("result" in message)) return;
     pending.delete(message.id);
     clearTimeout(task.timer);
-    if (message.error) task.reject(new Error("宿主未完成请求，稍后自动重试。"));
+    if (message.error) task.reject(new Error(t("宿主未完成请求，稍后自动重试。", "Host did not complete the request; will retry later.")));
     else task.resolve(message.result);
     return;
   }
@@ -1265,7 +1443,7 @@ function receive(event) {
   } else if (message.method === "ui/notifications/host-context-changed") {
     applyHostContext(message.params ?? {});
   } else if (message.method === "ui/notifications/tool-cancelled") {
-    toast("读取已取消，稍后自动重试。");
+    toast(t("读取已取消，稍后自动重试。", "Read cancelled; will retry later."));
   } else if (message.id !== undefined) {
     if (message.method === "ping") send({ id: message.id, result: {} });
     else if (message.method === "ui/resource-teardown") {
@@ -1275,23 +1453,23 @@ function receive(event) {
   }
 }
 
-function request(method, params) {
+function request(method, params, timeoutMs = 15000) {
   if (closed || pending.size >= 8) {
-    return Promise.reject(new Error("页面不可用，请重新打开插件。"));
+    return Promise.reject(new Error(t("页面不可用，请重新打开插件。", "Page unavailable; please reopen the plugin.")));
   }
   const id = `token-usage-${++sequence}`;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error("宿主未响应，稍后自动重试。"));
-    }, 15000);
+      reject(new Error(t("宿主未响应，稍后自动重试。", "Host did not respond; will retry later.")));
+    }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     try {
       send({ id, method, params });
     } catch {
       clearTimeout(timer);
       pending.delete(id);
-      reject(new Error("无法连接宿主，请重新打开插件。"));
+      reject(new Error(t("无法连接宿主，请重新打开插件。", "Cannot connect to host; please reopen the plugin.")));
     }
   });
 }
@@ -1300,12 +1478,21 @@ function pageHidden() {
   return typeof document.visibilityState === "string" && document.visibilityState !== "visible";
 }
 
+function scheduleFirstRefresh() {
+  const kick = () =>
+    setTimeout(() => {
+      if (!closed) void refresh(false);
+    }, 900);
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(kick, { timeout: 2000 });
+  else kick();
+}
+
 async function refresh(manual) {
   if (closed) return;
   if (previewMode) {
     if (payload && manual) {
       renderAll();
-      toast("已刷新");
+      toast(t("已刷新", "Refreshed"));
     }
     return;
   }
@@ -1317,17 +1504,21 @@ async function refresh(manual) {
     els.refreshBtn.classList.add("spinning");
   }
   try {
-    const result = await request("tools/call", {
-      name: "token_usage_overview",
-      arguments: manual ? { force: true } : {},
-    });
+    const result = await request(
+      "tools/call",
+      {
+        name: "token_usage_overview",
+        arguments: manual ? { force: true } : {},
+      },
+      60000,
+    );
     if (closed) return;
     applyPayload(result);
     clearErrorBanner();
-    if (manual) toast("已刷新");
+    if (manual) toast(t("已刷新", "Refreshed"));
   } catch (error) {
     if (closed) return;
-    if (manual) toast(`刷新失败：${error?.message || error}`);
+    if (manual) toast(t(`刷新失败：${error?.message || error}`, `Refresh failed: ${error?.message || error}`));
     else if (!payload) showErrorBanner(error?.message || String(error));
   } finally {
     busy = false;
@@ -1371,17 +1562,17 @@ function renderPeriodPicker() {
       cells += `<button type="button" class="picker-cell${active ? " active" : ""}" data-picker-year="${y}" role="option" aria-selected="${active}">${y}</button>`;
     }
   } else {
-    title = `${year} 年`;
+    title = yearLabel(year);
     for (let month = 1; month <= 12; month += 1) {
       const active = state.monthPeriod === `${year}-${pad2(month)}`;
-      cells += `<button type="button" class="picker-cell${active ? " active" : ""}" data-picker-month="${month}" role="option" aria-selected="${active}">${month}月</button>`;
+      cells += `<button type="button" class="picker-cell${active ? " active" : ""}" data-picker-month="${month}" role="option" aria-selected="${active}">${monthLabel(month)}</button>`;
     }
   }
   els.periodPicker.innerHTML =
-    `<div class="picker-head"><button type="button" class="picker-nav" data-picker-nav="-1" aria-label="上一页">‹</button>` +
+    `<div class="picker-head"><button type="button" class="picker-nav" data-picker-nav="-1" aria-label="${t("上一页", "Previous")}">‹</button>` +
     `<span class="picker-title">${escapeHtml(title)}</span>` +
-    `<button type="button" class="picker-nav" data-picker-nav="1" aria-label="下一页">›</button></div>` +
-    `<div class="picker-grid" role="listbox" aria-label="${gran === "year" ? "选择年份" : "选择月份"}">${cells}</div>`;
+    `<button type="button" class="picker-nav" data-picker-nav="1" aria-label="${t("下一页", "Next")}">›</button></div>` +
+    `<div class="picker-grid" role="listbox" aria-label="${gran === "year" ? t("选择年份", "Select year") : t("选择月份", "Select month")}">${cells}</div>`;
 }
 
 function openPeriodPicker() {
@@ -1460,7 +1651,7 @@ function buildCSV(rows, columns) {
 function monthlySeriesForRows(rows, gran, period) {
   if (gran === "year") return buildMonthSeries(rows, period).filter((item) => item.agg.turns > 0 || item.agg.tokens > 0);
   const monthNumber = Number(period.slice(5, 7));
-  return [{ key: period, label: `${monthNumber}月`, fullLabel: period, agg: sumRows(rows) }];
+  return [{ key: period, label: monthLabel(monthNumber), fullLabel: period, agg: sumRows(rows) }];
 }
 
 function openExportDialog(csv, filename) {
@@ -1486,9 +1677,9 @@ function downloadPendingCSV() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    toast(`已开始下载 ${filename}`);
+    toast(t(`已开始下载 ${filename}`, `Downloading ${filename}`));
   } catch {
-    toast("当前环境无法直接下载，请使用「复制 CSV」");
+    toast(t("当前环境无法直接下载，请使用「复制 CSV」", "Direct download is unavailable here; use \"Copy CSV\" instead"));
   }
 }
 
@@ -1498,19 +1689,19 @@ function exportCSV() {
     const period = state.gran === "year" ? state.yearPeriod : state.monthPeriod;
     const rows = rowsFor(state.gran, period);
     if (!rows.length) {
-      toast("当前筛选暂无可导出数据");
+      toast(t("当前筛选暂无可导出数据", "No data to export with the current filters"));
       return;
     }
     const series = monthlySeriesForRows(rows, state.gran, period);
     const total = sumRows(rows);
     const csv = buildCSV(series, [
-      { label: "月份", value: (item) => item.fullLabel },
-      { label: "请求次数", value: (item) => item.agg.requests },
-      { label: "命中缓存Token", value: (item) => item.agg.cached },
-      { label: "未命中缓存Token", value: (item) => item.agg.uncached },
-      { label: "输出Token", value: (item) => item.agg.output },
-      { label: "总Token", value: (item) => item.agg.tokens },
-      { label: "占比", value: (item) => `${total.tokens > 0 ? ((item.agg.tokens / total.tokens) * 100).toFixed(1) : "0.0"}%` },
+      { label: t("月份", "Month"), value: (item) => item.fullLabel },
+      { label: t("请求次数", "Requests"), value: (item) => item.agg.requests },
+      { label: t("命中缓存Token", "Cached input tokens"), value: (item) => item.agg.cached },
+      { label: t("未命中缓存Token", "Uncached input tokens"), value: (item) => item.agg.uncached },
+      { label: t("输出Token", "Output tokens"), value: (item) => item.agg.output },
+      { label: t("总Token", "Total tokens"), value: (item) => item.agg.tokens },
+      { label: t("占比", "Share"), value: (item) => `${total.tokens > 0 ? ((item.agg.tokens / total.tokens) * 100).toFixed(1) : "0.0"}%` },
     ]);
     openExportDialog(csv, `qoder-token-usage-monthly-${period}.csv`);
     return;
@@ -1519,21 +1710,21 @@ function exportCSV() {
   const period = currentPeriod();
   const rows = rowsFor(state.gran, period);
   if (!rows.length) {
-    toast("当前筛选暂无可导出数据");
+    toast(t("当前筛选暂无可导出数据", "No data to export with the current filters"));
     return;
   }
   const sorted = [...rows].sort((a, b) => b.d.localeCompare(a.d) || b.t - a.t || b.r - a.r);
   const csv = buildCSV(sorted, [
-    { label: "日期", value: (row) => row.d },
-    { label: "模型", value: (row) => payload.models[row.m] || "未知模型" },
-    { label: "会话", value: (row) => payload.sessions[row.s]?.title || `会话 ${String(payload.sessions[row.s]?.id || "").slice(0, 8)}` },
-    { label: "项目", value: (row) => payload.projects[row.p] || "本地项目" },
-    { label: "请求次数", value: (row) => row.r },
-    { label: "轮次", value: (row) => row.n },
-    { label: "输入（命中缓存）Token", value: (row) => row.ca },
-    { label: "输入（未命中缓存）Token", value: (row) => row.u },
-    { label: "输出Token", value: (row) => row.o },
-    { label: "总Token", value: (row) => row.t },
+    { label: t("日期", "Date"), value: (row) => row.d },
+    { label: t("模型", "Model"), value: (row) => payload.models[row.m] || t("未知模型", "Unknown model") },
+    { label: t("会话", "Session"), value: (row) => payload.sessions[row.s]?.title || t(`会话 ${String(payload.sessions[row.s]?.id || "").slice(0, 8)}`, `Session ${String(payload.sessions[row.s]?.id || "").slice(0, 8)}`) },
+    { label: t("项目", "Project"), value: (row) => payload.projects[row.p] || t("本地项目", "Local project") },
+    { label: t("请求次数", "Requests"), value: (row) => row.r },
+    { label: t("轮次", "Turns"), value: (row) => row.n },
+    { label: t("输入（命中缓存）Token", "Input (cache hit) tokens"), value: (row) => row.ca },
+    { label: t("输入（未命中缓存）Token", "Input (cache miss) tokens"), value: (row) => row.u },
+    { label: t("输出Token", "Output tokens"), value: (row) => row.o },
+    { label: t("总Token", "Total tokens"), value: (row) => row.t },
   ]);
   openExportDialog(csv, `qoder-token-usage-${period}.csv`);
 }
@@ -1542,15 +1733,15 @@ async function copyExportText() {
   const text = els.exportText.value;
   try {
     await navigator.clipboard.writeText(text);
-    toast("已复制 CSV");
+    toast(t("已复制 CSV", "CSV copied"));
   } catch {
     els.exportText.focus();
     els.exportText.select();
     try {
       const ok = document.execCommand("copy");
-      toast(ok ? "已复制 CSV" : "复制失败，请手动复制");
+      toast(ok ? t("已复制 CSV", "CSV copied") : t("复制失败，请手动复制", "Copy failed; please copy manually"));
     } catch {
-      toast("复制失败，请手动复制");
+      toast(t("复制失败，请手动复制", "Copy failed; please copy manually"));
     }
   }
 }
@@ -1566,7 +1757,7 @@ function dispose() {
   clearTimeout(toastTimer);
   for (const task of pending.values()) {
     clearTimeout(task.timer);
-    task.reject(new Error("页面已关闭。"));
+    task.reject(new Error(t("页面已关闭。", "Page closed.")));
   }
   pending.clear();
   window.removeEventListener("message", receive);
@@ -1587,7 +1778,7 @@ function onResize() {
     try {
       renderAll();
     } catch (error) {
-      showErrorBanner(`界面重绘失败：${error?.message || error}`);
+      showErrorBanner(t(`界面重绘失败：${error?.message || error}`, `UI redraw failed: ${error?.message || error}`));
     }
   }, 160);
 }
@@ -1685,6 +1876,7 @@ function bindEvents() {
 
 window.addEventListener("message", receive);
 window.addEventListener("pagehide", dispose);
+localizeStatic();
 bindEvents();
 
 if (previewMode) {
@@ -1694,27 +1886,27 @@ if (previewMode) {
   window.__USAGE_READY__ = true;
 } else if (window.parent === window) {
   els.updatedAt.textContent = "";
-  showErrorBanner("请在 Qoder 中打开此插件；直接打开 HTML 无法连接宿主。");
+  showErrorBanner(t("请在 Qoder 中打开此插件；直接打开 HTML 无法连接宿主。", "Open this plugin inside Qoder; opening the HTML directly cannot connect to the host."));
 } else {
-  els.updatedAt.textContent = "正在读取本地数据…";
+  els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.10.0" },
+    appInfo: { name: "qoder-token-usage", version: "0.11.0" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {
       if (closed) return;
       if (result?.protocolVersion !== "2026-01-26") {
-        throw new Error("宿主协议版本不匹配，请更新客户端。");
+        throw new Error(t("宿主协议版本不匹配，请更新客户端。", "Host protocol version mismatch; please update the client."));
       }
       ready = Boolean(result.hostCapabilities?.serverTools);
       applyHostContext(result.hostContext ?? {});
       send({ method: "ui/notifications/initialized", params: {} });
       if (!ready) {
-        showErrorBanner("当前宿主不支持页面工具调用，无法自动读取用量数据。");
+        showErrorBanner(t("当前宿主不支持页面工具调用，无法自动读取用量数据。", "This host does not support page tool calls; cannot read usage data automatically."));
         return;
       }
-      void refresh(false);
+      scheduleFirstRefresh();
       pollTimer = setInterval(() => {
         void refresh(false);
       }, REFRESH_MS);
@@ -1722,7 +1914,7 @@ if (previewMode) {
     .catch((error) => {
       if (!closed) {
         els.updatedAt.textContent = "";
-        showErrorBanner(`连接失败：${error?.message || error}`);
+        showErrorBanner(t(`连接失败：${error?.message || error}`, `Connection failed: ${error?.message || error}`));
       }
     });
 }

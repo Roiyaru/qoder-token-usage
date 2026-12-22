@@ -13,25 +13,154 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const APP_ID = "com.qodercn.app.stable";
 const CACHE_VERSION = 2;
 const STORE_VERSION = 1;
 const RETENTION_MONTHS = 24;
 const CJK_RE = /[\u2e80-\u2eff\u3000-\u303f\u3040-\u30ff\u31c0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/;
 
-export function qoderHome() {
-  return process.env.QODER_TOKEN_USAGE_HOME || path.join(os.homedir(), ".qoder-cn");
+const KNOWN_APP_IDS = ["com.qodercn.app.stable", "com.qodercn.app", "com.qoder.app.stable", "com.qoder.app", "Qoder CN", "Qoder", "qoder-cn"];
+const platformHooks = { resolveHome: null, resolveAppData: null, resolveSqlite: null };
+
+export function configurePlatformAdapter(hooks = {}) {
+  for (const key of Object.keys(platformHooks)) {
+    if (typeof hooks[key] === "function") platformHooks[key] = hooks[key];
+  }
+}
+
+function platformBaseDirs() {
+  const home = os.homedir();
+  if (process.platform === "win32") {
+    return [process.env.APPDATA || path.join(home, "AppData", "Roaming")];
+  }
+  if (process.platform === "darwin") {
+    return [path.join(home, "Library", "Application Support")];
+  }
+  return [
+    process.env.XDG_CONFIG_HOME || path.join(home, ".config"),
+    process.env.XDG_DATA_HOME || path.join(home, ".local", "share"),
+  ];
+}
+
+function discoverAppDirs() {
+  const out = [];
+  const seen = new Set();
+  const add = (dir) => {
+    if (!dir || seen.has(dir)) return;
+    seen.add(dir);
+    out.push(dir);
+  };
+  const bases = platformBaseDirs();
+  for (const base of bases) {
+    for (const id of KNOWN_APP_IDS) {
+      const dir = path.join(base, id);
+      try {
+        if (fs.existsSync(dir)) add(dir);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  for (const base of bases) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(base, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const matches = entries
+      .filter((entry) => entry.isDirectory() && /^(com\.qoder|qoder)/i.test(entry.name))
+      .map((entry) => {
+        const full = path.join(base, entry.name);
+        let mtime = 0;
+        try {
+          mtime = fs.statSync(full).mtimeMs;
+        } catch {
+          // ignore
+        }
+        return { full, mtime };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const item of matches) add(item.full);
+  }
+  return out;
+}
+
+let appDataCache = "";
+function defaultAppDataDir() {
+  if (process.env.QODER_TOKEN_USAGE_APPDATA) return process.env.QODER_TOKEN_USAGE_APPDATA;
+  if (appDataCache) {
+    try {
+      if (fs.existsSync(appDataCache)) return appDataCache;
+    } catch {
+      // re-probe
+    }
+    appDataCache = "";
+  }
+  const dirs = discoverAppDirs();
+  for (const dir of dirs) {
+    try {
+      if (fs.existsSync(path.join(dir, "main.sqlite")) || fs.existsSync(path.join(dir, "Local Storage", "leveldb"))) {
+        appDataCache = dir;
+        return dir;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (dirs.length) {
+    appDataCache = dirs[0];
+    return dirs[0];
+  }
+  return path.join(platformBaseDirs()[0] || path.join(os.homedir(), ".config"), KNOWN_APP_IDS[0]);
 }
 
 function appDataDir() {
-  if (process.env.QODER_TOKEN_USAGE_APPDATA) return process.env.QODER_TOKEN_USAGE_APPDATA;
-  if (process.platform === "win32") {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), APP_ID);
+  return platformHooks.resolveAppData ? platformHooks.resolveAppData(defaultAppDataDir()) : defaultAppDataDir();
+}
+
+let homeCache = "";
+export function qoderHome() {
+  if (process.env.QODER_TOKEN_USAGE_HOME) return process.env.QODER_TOKEN_USAGE_HOME;
+  if (platformHooks.resolveHome) return platformHooks.resolveHome(defaultQoderHome());
+  return defaultQoderHome();
+}
+
+function defaultQoderHome() {
+  if (homeCache) {
+    try {
+      if (fs.existsSync(homeCache)) return homeCache;
+    } catch {
+      // re-probe
+    }
+    homeCache = "";
   }
-  if (process.platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Application Support", APP_ID);
+  const home = os.homedir();
+  const candidates = [path.join(home, ".qoder-cn"), path.join(home, ".qoder")];
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(dir)) {
+        homeCache = dir;
+        return dir;
+      }
+    } catch {
+      // ignore
+    }
   }
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), APP_ID);
+  return candidates[0];
+}
+
+export function getPlatformAdapter() {
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    qoderHome: qoderHome(),
+    appDataDir: appDataDir(),
+    appDataCandidates: discoverAppDirs(),
+    sqliteDriver: "node:sqlite",
+    dependencyPolicy: "builtin-only",
+    autoDetect: true,
+  };
 }
 
 function cacheFile() {
@@ -538,16 +667,17 @@ function pruneParsedTurns(parsed, cutoffMonth) {
   return turns.length === parsed.turns.length ? parsed : { ...parsed, turns };
 }
 
-function loadTranscripts(cache, cutoffMonth, files = scanTranscriptFiles()) {
+async function loadTranscripts(cache, cutoffMonth, files = scanTranscriptFiles()) {
   const seen = new Set();
   const list = [];
+  let processed = 0;
   for (const file of files) {
     seen.add(file.relPath);
     const prev = cache.files[file.relPath];
     let entry = prev && prev.size === file.size && prev.mtimeMs === file.mtimeMs ? prev : null;
     if (!entry) {
       try {
-        const text = fs.readFileSync(file.path, "utf8");
+        const text = await fs.promises.readFile(file.path, "utf8");
         entry = { size: file.size, mtimeMs: file.mtimeMs, parsed: parseTranscriptText(text, file) };
         cache.files[file.relPath] = entry;
       } catch {
@@ -560,6 +690,8 @@ function loadTranscripts(cache, cutoffMonth, files = scanTranscriptFiles()) {
       cache.files[file.relPath] = entry;
     }
     list.push({ ...file, parsed: entry.parsed });
+    processed += 1;
+    if (processed % 16 === 0) await yieldToLoop();
   }
   for (const key of Object.keys(cache.files)) {
     if (!seen.has(key)) delete cache.files[key];
@@ -570,9 +702,16 @@ function loadTranscripts(cache, cutoffMonth, files = scanTranscriptFiles()) {
 let sqlitePromise;
 function loadSqlite() {
   if (!sqlitePromise) {
-    sqlitePromise = import("node:sqlite")
-      .then((mod) => mod.DatabaseSync ?? null)
-      .catch(() => null);
+    if (platformHooks.resolveSqlite) {
+      sqlitePromise = Promise.resolve()
+        .then(() => platformHooks.resolveSqlite())
+        .then((mod) => (mod && mod.DatabaseSync) || mod || null)
+        .catch(() => null);
+    } else {
+      sqlitePromise = import("node:sqlite")
+        .then((mod) => mod.DatabaseSync ?? null)
+        .catch(() => null);
+    }
   }
   return sqlitePromise;
 }
@@ -932,6 +1071,7 @@ async function fillPayloadInfo(dbData, needed, payloadOutputCache) {
     const byTurn = db.prepare(
       "select payload_json from chat_session_messages where session_id = ? and turn_id = ? and role = 'assistant' limit 1",
     );
+    let count = 0;
     for (const item of needed) {
       let row = null;
       try {
@@ -942,6 +1082,8 @@ async function fillPayloadInfo(dbData, needed, payloadOutputCache) {
       }
       const json = row && typeof row.payload_json === "string" ? row.payload_json : "";
       item.info = payloadInfoFromJson(json, item.hash, payloadOutputCache);
+      count += 1;
+      if (count % 8 === 0) await yieldToLoop();
     }
   } catch {
     for (const item of needed) item.info = { output: 0, requests: item.requestsHint || 1, external: 0 };
@@ -961,12 +1103,15 @@ function projectNameFrom(cwd, fallback) {
     const base = parts[parts.length - 1];
     if (base) return base;
   }
-  return fallback || "本地项目";
+  return fallback || (detectInterfaceLanguage() === "en" ? "Local project" : "本地项目");
 }
 
 function sessionTitleOf(title, sessionId) {
   const clean = typeof title === "string" ? title.trim() : "";
-  return clean || `会话 ${String(sessionId || "").slice(0, 8)}`;
+  if (clean) return clean;
+  return detectInterfaceLanguage() === "en"
+    ? `Session ${String(sessionId || "").slice(0, 8)}`
+    : `会话 ${String(sessionId || "").slice(0, 8)}`;
 }
 
 function dedupeDatabaseRows(sessionId, rows) {
@@ -1042,14 +1187,19 @@ function sessionScale({ dbRows, trTurns, match, transcript, session, prefs, cata
   return 1;
 }
 
+const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function buildOverview(options = {}) {
   const startedAt = Date.now();
   const builtAt = nowMs();
   const { cutoffMonth, cutoffDay, currentMonth } = retentionWindow(builtAt);
+  await yieldToLoop();
   const source = options.source || (await inspectSource());
   const { files, db, activity } = source;
   const cache = readCache();
-  const transcripts = loadTranscripts(cache, cutoffMonth, files);
+  const transcripts = await loadTranscripts(cache, cutoffMonth, files);
+  await yieldToLoop();
   const modelTexts = loadModelTexts();
   const resolveModel = makeModelResolver(db.catalog, modelTexts.names);
 
@@ -1102,7 +1252,10 @@ async function buildOverview(options = {}) {
   const allRecords = [];
   const payloadNeeded = [];
 
-  for (const session of sessionMap.values()) {
+  const sessionList = [...sessionMap.values()];
+  for (let si = 0; si < sessionList.length; si += 1) {
+    const session = sessionList[si];
+    if (si > 0 && si % 40 === 0) await yieldToLoop();
     const transcript = session.transcript;
     const trTurns = Array.isArray(transcript?.turns) ? transcript.turns : [];
     const dbRows = dedupeDatabaseRows(session.id, session.dbRows);
@@ -1480,6 +1633,7 @@ async function buildOverview(options = {}) {
 
   const overview = {
     schemaVersion: 1,
+    locale: detectInterfaceLanguage() === "en" ? "en" : "zh",
     generatedAt,
     today: {
       year: String(now.getFullYear()),
@@ -1558,6 +1712,7 @@ async function buildOverview(options = {}) {
 }
 
 let memoryCache = { at: 0, fingerprint: null, data: null, promise: null };
+const SERVER_BOOT_AT = Date.now();
 
 export async function getUsageOverview({ force = false } = {}) {
   if (memoryCache.promise) {
@@ -1567,6 +1722,9 @@ export async function getUsageOverview({ force = false } = {}) {
     } catch {
       // a failed in-flight build must not block a manual refresh
     }
+  }
+  if (!force && !memoryCache.data && Date.now() - SERVER_BOOT_AT < 5000) {
+    await sleep(350);
   }
   const run = async () => {
     const source = await inspectSource();
@@ -1614,7 +1772,7 @@ export function detectInterfaceLanguage() {
   const forced = (process.env.QODER_TOKEN_USAGE_LANG || "").toLowerCase();
   if (forced === "en" || forced === "zh") return forced;
   const now = Date.now();
-  if (langCache.value && now - langCache.at < 10000) return langCache.value;
+  if (langCache.value && now - langCache.at < 5 * 60 * 1000) return langCache.value;
   let lang = "zh";
   try {
     const dir = path.join(appDataDir(), "Local Storage", "leveldb");
@@ -1631,14 +1789,24 @@ export function detectInterfaceLanguage() {
         }
         return { full, mtime };
       })
-      .sort((a, b) => b.mtime - a.mtime);
+      .sort((a, b) => b.mtime - a.mtime)
+      .slice(0, 3);
     const marker = Buffer.from("loop.language", "ascii");
     const zhBytes = Buffer.from("zh", "ascii");
     const enBytes = Buffer.from("en", "ascii");
+    const TAIL_BYTES = 512 * 1024;
     for (const file of files) {
       let buf;
       try {
-        buf = fs.readFileSync(file.full);
+        const stat = fs.statSync(file.full);
+        const start = Math.max(0, stat.size - TAIL_BYTES);
+        const fd = fs.openSync(file.full, "r");
+        try {
+          buf = Buffer.alloc(stat.size - start);
+          fs.readSync(fd, buf, 0, buf.length, start);
+        } finally {
+          fs.closeSync(fd);
+        }
       } catch {
         continue;
       }

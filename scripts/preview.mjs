@@ -121,9 +121,10 @@ export function buildDemoData() {
 
 export function renderPreviewHtml(data, options = {}) {
   const theme = options.theme === "dark" ? "dark" : "light";
+  const lang = options.lang === "en" ? "en" : "zh";
   const htmlRaw = fs.readFileSync(new URL("../app/usage.html", import.meta.url), "utf8");
   const script = fs.readFileSync(new URL("../app/usage.js", import.meta.url), "utf8").replaceAll("</script", "<\\/script");
-  const previewJson = JSON.stringify({ data, hostContext: { theme, displayMode: "fullscreen" } }).replace(/</g, "\\u003c");
+  const previewJson = JSON.stringify({ data, lang, hostContext: { theme, displayMode: "fullscreen" } }).replace(/</g, "\\u003c");
   return htmlRaw.replace(
     "<script>/* APP_SCRIPT */</script>",
     () => `<script>window.__USAGE_PREVIEW__=${previewJson};</script>\n<script>${script}</script>`,
@@ -135,14 +136,16 @@ async function main() {
   let mode = "demo";
   let out = "";
   let theme = "light";
+  let lang = "zh";
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === "--data") mode = args[++i] === "local" ? "local" : "demo";
     else if (args[i] === "--out") out = args[++i];
     else if (args[i] === "--theme") theme = args[++i] === "dark" ? "dark" : "light";
+    else if (args[i] === "--lang") lang = args[++i] === "en" ? "en" : "zh";
   }
   const data = mode === "local" ? await getUsageOverview({ force: true }) : buildDemoData();
-  const html = renderPreviewHtml(data, { theme });
-  const outPath = path.resolve(out || path.join(os.tmpdir(), `qoder-token-usage-preview-${mode}.html`));
+  const html = renderPreviewHtml(data, { theme, lang });
+  const outPath = path.resolve(out || path.join(os.tmpdir(), `qoder-token-usage-preview-${mode}${lang === "en" ? "-en" : ""}.html`));
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, html, "utf8");
   process.stdout.write(`${outPath}\n`);

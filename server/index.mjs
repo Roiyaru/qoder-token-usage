@@ -4,76 +4,112 @@ import { readFile } from "node:fs/promises";
 import { getUsageOverview, detectInterfaceLanguage } from "./usage.mjs";
 
 const RESOURCE_URI = "ui://qoder-token-usage/usage.html";
-const SERVER_INFO = { name: "qoder-token-usage", version: "0.10.0" };
+const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.0" };
 
-const pageScript = (await readFile(new URL("../app/usage.js", import.meta.url), "utf8")).replaceAll("</script", "<\\/script");
-const pageHtml = (await readFile(new URL("../app/usage.html", import.meta.url), "utf8")).replace("/* APP_SCRIPT */", () => pageScript);
-const iconPng = await readFile(new URL("../assets/icon-256.png", import.meta.url));
-const TOOL_ICONS = [{ src: `data:image/png;base64,${iconPng.toString("base64")}`, mimeType: "image/png", sizes: ["256x256"] }];
+let assetsPromise = null;
+function buildPageHtml(html, script, lang = "zh") {
+  const pageScript = script.replaceAll("</script", "<\\/script");
+  const langBootstrap = `<script>window.__USAGE_LANG__=${JSON.stringify(lang === "en" ? "en" : "zh")};</script>`;
+  return html.replace("/* APP_SCRIPT */", () => `${langBootstrap}\n${pageScript}`);
+}
+function loadAssets() {
+  if (!assetsPromise) {
+    assetsPromise = (async () => {
+      const [html, script, iconPng] = await Promise.all([
+        readFile(new URL("../app/usage.html", import.meta.url), "utf8"),
+        readFile(new URL("../app/usage.js", import.meta.url), "utf8"),
+        readFile(new URL("../assets/icon-256.png", import.meta.url)),
+      ]);
+      return {
+        pageHtml: buildPageHtml(html, script, detectInterfaceLanguage()),
+        iconDataUri: `data:image/png;base64,${iconPng.toString("base64")}`,
+      };
+    })().catch((error) => {
+      assetsPromise = null;
+      throw error;
+    });
+  }
+  return assetsPromise;
+}
+async function readPageHtmlFresh() {
+  const [html, script] = await Promise.all([
+    readFile(new URL("../app/usage.html", import.meta.url), "utf8"),
+    readFile(new URL("../app/usage.js", import.meta.url), "utf8"),
+  ]);
+  return buildPageHtml(html, script, detectInterfaceLanguage());
+}
 
-const tr = (zh, en) => (detectInterfaceLanguage() === "en" ? en : zh);
-const emptySchema = { type: "object", properties: {}, additionalProperties: false };
-const overviewSchema = {
-  type: "object",
-  properties: { force: { type: "boolean" } },
-  additionalProperties: false,
-};
-
-const tools = [
-  {
-    name: "open_token_usage",
-    title: tr("Token 用量", "Token Usage"),
-    description: tr(
-      "查看 Qoder 本机模型 Token 用量与外部能力调用统计，并在独立视图中打开用量面板（顶部总览、Token 消耗概览、Token 用量趋势图与月度用量）。消耗概览全部按本地 Token 记录，不换算成货币。本地只读统计，不联网。",
-      "Show local Qoder model token usage and external capability calls, and open the usage dashboard in an independent view (summary cards, token consumption overview, token usage trend chart and monthly usage). The consumption overview is token-based with no currency conversion. Local read-only stats, no network.",
-    ),
-    inputSchema: emptySchema,
-    annotations: { readOnlyHint: true },
-    icons: TOOL_ICONS,
-    _meta: { ui: { resourceUri: RESOURCE_URI } },
-  },
-  {
-    name: "open_token_usage_global",
-    title: tr("用量统计", "Usage Stats"),
-    description: tr(
-      "在独立视图打开 Qoder 模型用量统计：顶部累计消耗（Credits 消耗与 Token 消耗）、Token 消耗概览、外部能力调用次数、Token 用量趋势图与月度用量。全部数据来自本机只读统计，不联网。",
-      "Open the Qoder model usage dashboard in an independent view: cumulative Credits and token consumption, token consumption overview, external capability calls, token usage trend chart and monthly usage. Local read-only stats, no network.",
-    ),
-    inputSchema: emptySchema,
-    annotations: { readOnlyHint: true },
-    icons: TOOL_ICONS,
-    _meta: {
-      ui: { resourceUri: RESOURCE_URI, visibility: ["app"] },
-      "qoder/ui": { entrypoints: [{ type: "global" }] },
+let toolsCache = null;
+function buildTools() {
+  if (toolsCache) return toolsCache;
+  const lang = detectInterfaceLanguage();
+  const tr = (zh, en) => (lang === "en" ? en : zh);
+  const emptySchema = { type: "object", properties: {}, additionalProperties: false };
+  const overviewSchema = {
+    type: "object",
+    properties: { force: { type: "boolean" } },
+    additionalProperties: false,
+  };
+  return loadAssets().then(({ iconDataUri }) => {
+  const TOOL_ICONS = [{ src: iconDataUri, mimeType: "image/png", sizes: ["256x256"] }];
+  toolsCache = [
+    {
+      name: "open_token_usage",
+      title: tr("Token 用量", "Token Usage"),
+      description: tr(
+        "查看 Qoder 本机模型 Token 用量与外部能力调用统计，并在独立视图中打开用量面板（顶部总览、Token 消耗概览、Token 用量趋势图与月度用量）。消耗概览全部按本地 Token 记录，不换算成货币。本地只读统计，不联网。",
+        "Show local Qoder model token usage and external capability calls, and open the usage dashboard in an independent view (summary cards, token consumption overview, token usage trend chart and monthly usage). The consumption overview is token-based with no currency conversion. Local read-only stats, no network.",
+      ),
+      inputSchema: emptySchema,
+      annotations: { readOnlyHint: true },
+      icons: TOOL_ICONS,
+      _meta: { ui: { resourceUri: RESOURCE_URI } },
     },
-  },
-  {
-    name: "open_token_usage_thread",
-    title: tr("会话用量", "Session Usage"),
-    description: tr(
-      "在对话右侧打开 Qoder Token 用量统计面板。",
-      "Open the Qoder token usage dashboard beside the conversation.",
-    ),
-    inputSchema: emptySchema,
-    annotations: { readOnlyHint: true },
-    icons: TOOL_ICONS,
-    _meta: {
-      ui: { resourceUri: RESOURCE_URI, visibility: ["app"] },
-      "qoder/ui": { entrypoints: [{ type: "thread" }] },
+    {
+      name: "open_token_usage_global",
+      title: tr("用量统计", "Usage Stats"),
+      description: tr(
+        "在独立视图打开 Qoder 模型用量统计：顶部累计消耗（Credits 消耗与 Token 消耗）、Token 消耗概览、外部能力调用次数、Token 用量趋势图与月度用量。全部数据来自本机只读统计，不联网。",
+        "Open the Qoder model usage dashboard in an independent view: cumulative Credits and token consumption, token consumption overview, external capability calls, token usage trend chart and monthly usage. Local read-only stats, no network.",
+      ),
+      inputSchema: emptySchema,
+      annotations: { readOnlyHint: true },
+      icons: TOOL_ICONS,
+      _meta: {
+        ui: { resourceUri: RESOURCE_URI, visibility: ["app"] },
+        "qoder/ui": { entrypoints: [{ type: "global" }] },
+      },
     },
-  },
-  {
-    name: "token_usage_overview",
-    title: tr("读取用量", "Read Usage"),
-    description: tr(
-      "读取最新的 Qoder 模型用量汇总（供用量页面每 5 分钟自动检查；无任务进行且数据未变化时返回上次快照，force=true 强制刷新）。",
-      "Read the latest Qoder model usage overview (checked every 5 minutes by the dashboard; returns the last snapshot when no task is active and data is unchanged; force=true refreshes immediately).",
-    ),
-    inputSchema: overviewSchema,
-    annotations: { readOnlyHint: true },
-    _meta: { ui: { visibility: ["app"] } },
-  },
-];
+    {
+      name: "open_token_usage_thread",
+      title: tr("会话用量", "Session Usage"),
+      description: tr(
+        "在对话右侧打开 Qoder Token 用量统计面板。",
+        "Open the Qoder token usage dashboard beside the conversation.",
+      ),
+      inputSchema: emptySchema,
+      annotations: { readOnlyHint: true },
+      icons: TOOL_ICONS,
+      _meta: {
+        ui: { resourceUri: RESOURCE_URI, visibility: ["app"] },
+        "qoder/ui": { entrypoints: [{ type: "thread" }] },
+      },
+    },
+    {
+      name: "token_usage_overview",
+      title: tr("读取用量", "Read Usage"),
+      description: tr(
+        "读取最新的 Qoder 模型用量汇总（供用量页面每 5 分钟自动检查；无任务进行且数据未变化时返回上次快照，force=true 强制刷新）。",
+        "Read the latest Qoder model usage overview (checked every 5 minutes by the dashboard; returns the last snapshot when no task is active and data is unchanged; force=true refreshes immediately).",
+      ),
+      inputSchema: overviewSchema,
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+  ];
+  return toolsCache;
+  });
+}
 
 let offersApps = false;
 
@@ -113,6 +149,7 @@ async function usageResult(options = {}) {
 }
 
 const reply = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const tr = (zh, en) => (detectInterfaceLanguage() === "en" ? en : zh);
 
 async function handle(request) {
   if (!request || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
@@ -142,11 +179,13 @@ async function handle(request) {
     }
     case "ping":
       return reply({ id, result: {} });
-    case "tools/list":
+    case "tools/list": {
+      const list = await buildTools();
       return reply({
         id,
-        result: { tools: offersApps ? tools : tools.filter((tool) => !tool._meta["qoder/ui"]?.entrypoints) },
+        result: { tools: offersApps ? list : list.filter((tool) => !tool._meta["qoder/ui"]?.entrypoints) },
       });
+    }
     case "resources/list":
       return reply({
         id,
@@ -154,7 +193,7 @@ async function handle(request) {
           resources: [
             {
               uri: RESOURCE_URI,
-              name: tr("Token 用量统计", "Token Usage Stats"),
+              name: detectInterfaceLanguage() === "en" ? "Token Usage Stats" : "Token 用量统计",
               mimeType: "text/html;profile=mcp-app",
             },
           ],
@@ -162,6 +201,7 @@ async function handle(request) {
       });
     case "resources/read": {
       if (params.uri !== RESOURCE_URI) return fail(-32602, "Resource not found");
+      const pageHtml = await readPageHtmlFresh();
       return reply({
         id,
         result: {

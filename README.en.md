@@ -6,7 +6,7 @@
 
 **Local token usage and external capability call dashboard for Qoder CN — token-based trends, daily charts, 24-month rolling history, zero network access and no currency conversion.**
 
-[简体中文](README.md) · [English](README.en.md)
+[简体中文](README.md) · [English](README.en.md) · [Features](docs/FEATURES.md) · [Testing Guide](docs/TESTING.md)
 
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
@@ -23,11 +23,13 @@
 - **Cumulative consumption card** — unified `Credits 消耗` and `Token 消耗` blocks (small label on top, value below). Credits above 10,000 render as `xx.xxK`; tokens above 1B render as `xxxx.xxM`; hover shows the exact value.
 - **Token history card** — cached input, uncached input, output tokens and input cache hit rate for both realtime and batch inference.
 - **External capability calls** — counts tool calls outside Qoder's core local toolset: MCP/plugin tools, web search/fetch, browser, image/video generation, audio transcription, connectors, etc.
-- **Usage overview** — total / model / session / project rankings, all token-based (no Credits columns).
+- **Usage overview** — total / model / session / project rankings, all token-based (no Credits columns). Model / session / project rankings use a three-column layout aligned with the header blocks, fill the middle gap with bars, scroll vertically inside the card, and show total tokens, cached input tokens and input cache hit rate on hover.
 - **Token usage chart** — `Token 总消耗` (stacked model bars + smooth total line) and `单模型 Token 消耗` (model dropdown + smooth line/area). Data is always daily: each day of the month in month mode, every day of the year (365/366 points) in year mode.
 - **Request count chart** — same layout and the same total / single-model switch and dropdown, also always daily.
 - **Monthly usage** — monthly Token chart/table; Credits never appear in trends, rankings or exports.
 - **Rolling 24-month storage** — plugin-owned aggregate store keeps the current calendar month plus the previous 23 months and prunes expired buckets on every real refresh.
+- **Chinese / English UI** — follows the Qoder interface language (or `QODER_TOKEN_USAGE_LANG=en`); English layout adapts card, toolbar, tab and bar-value widths. Chart tooltips hide zero-value models and tiny bars keep a visible minimum height.
+- **Cross-platform** — Windows verified; macOS / Linux are theoretical adaptations (not tested on real devices) with automatic Qoder data-directory discovery and a platform adapter hook. Marketplace assets: `docs/FEATURES.md`, `docs/TESTING.md`, `docs/marketplace-icon.png` (512×512, < 100KB).
 
 Only two counters are displayed: **model tokens** and **Qoder Credits**. Credits appear solely in the top cumulative card as actual Qoder deductions; nothing is converted to money.
 
@@ -114,12 +116,23 @@ GitHub Actions runs `check` + `smoke` on push/PR (`ci.yml`), and publishes a Git
 
 Environment variables: `QODER_TOKEN_USAGE_HOME`, `QODER_TOKEN_USAGE_APPDATA`, `QODER_TOKEN_USAGE_CACHE` (`path` or `off`), `QODER_TOKEN_USAGE_STORE` (`path` or `off`), `QODER_TOKEN_USAGE_LANG=zh|en`, `QODER_TOKEN_USAGE_NOW` (tests only).
 
+## Localization & Cross-Platform Support
+
+- Full Chinese / English UI: follows the Qoder interface language (or force English with `QODER_TOKEN_USAGE_LANG=en`), covering static labels, toolbar, chart tooltips, empty states, errors, tables and CSV headers. English layouts adapt to measured text widths for summary cards, toolbar, metric tabs and bar chart columns to avoid misalignment.
+- Windows: verified on real hardware.
+- macOS / Linux: theoretical adaptation only, NOT tested on real devices. What is adapted:
+  - `.mcp.json` uses `${QODER_NODE_RUNTIME}` / `${QODER_PLUGIN_ROOT}` only, with no shell- or Windows-path assumptions;
+  - Runtime paths are resolved by a platform adapter: Windows `%APPDATA%/<appId>`, macOS `~/Library/Application Support/<appId>`, Linux `$XDG_CONFIG_HOME/<appId>` or `~/.config/<appId>`, with dynamic discovery of directories matching `com.qoder*` / `qoder*`; Qoder home falls back between `~/.qoder-cn` and `~/.qoder`;
+  - Language detection, LevelDB paths and SQLite access (built-in `node:sqlite`) all go through the same adapter.
+- Dependency policy: no third-party npm dependencies on any platform; only Node.js built-in modules (`node:fs`, `node:path`, `node:os`, `node:sqlite`, Node.js >= 22.5 stable). A future-proof adaptation interface is reserved: `server/usage.mjs` exports `getPlatformAdapter()` to inspect resolved paths and `configurePlatformAdapter({ resolveHome, resolveAppData, resolveSqlite })` to override home / app-data / SQLite resolution without touching core code.
+
 ## Limitations
 
 - Token splits and cache ratios are local estimates and do not include system prompts or tool definitions.
 - External capability classification uses an exclusion allowlist; new built-in tools may be counted until added to the allowlist.
 - The 24-month window is calendar-month based; pruning runs on the next real refresh.
 - Requires DB tables/columns for real totals and Credits; missing schema degrades gracefully.
+- macOS and Linux support is theoretical adaptation only (platform paths, Node built-ins and MCP env placeholders); it has not been tested on real macOS/Linux Qoder installations.
 - Qoder Web does not host MCP Apps; the plugin targets desktop independent views.
 
 ## License

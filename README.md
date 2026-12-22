@@ -6,7 +6,7 @@
 
 **在 Qoder 中查看本机模型 Token 消耗与外部能力调用；消耗趋势、排行、明细与月度用量全部按本地 Token 记录，不换算成任何货币，仅保留最近 24 个月数据。**
 
-[简体中文](README.md) · [English](README.en.md)
+[简体中文](README.md) · [English](README.en.md) · [功能说明](docs/FEATURES.md) · [测试说明](docs/TESTING.md)
 
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
@@ -27,7 +27,9 @@
 - 顶部右侧「外部能力调用次数」：整列拉通显示，统计 MCP / 插件工具、联网搜索与抓取、浏览器、图像 / 视频生成、音频转写等模型本身不具备的能力调用；已移除原「音频转写总时长」卡片；
 - 使用详情 / 月度用量视图切换；
 - 年 / 月粒度、推理类型、模型筛选，图表 / 列表切换，CSV 导出（弹窗支持复制 / 下载）；
-- 消耗概览：总体 / 模型 / 会话 / 项目四种维度，全部按 **本地 Token** 绘制柱状趋势与横向排行，移除所有 Credits 列；
+- 消耗概览：总体 / 模型 / 会话 / 项目四种维度，全部按 **本地 Token** 绘制柱状趋势与横向排行，移除所有 Credits 列；模型 / 会话 / 项目榜单采用左标签、中间柱条、右数值三段布局，与顶部左右文字对齐，柱条占满中间空白，支持卡片内纵向滚动，悬停显示 Token 总数、输入缓存命中数与输入缓存命中率；
+- 完整中文 / English 界面：跟随 Qoder 界面语言（或 `QODER_TOKEN_USAGE_LANG=en`），英文下卡片、工具栏、tabs 与柱图列宽自适应；
+- 跨平台：Windows 已实机验证；macOS / Linux 理论适配（无实机测试），自动探测 Qoder 数据目录并预留平台适配接口；
 - 用量统计下方新增「请求次数」趋势大卡：参照用量趋势图样式，显示请求次数总量、按模型堆叠柱、请求次数平滑折线与悬停明细；
 - 用量统计：Token 消耗趋势图，支持「Token 总消耗 / 单模型 Token 消耗」两种视图，堆叠柱 + 平滑折线 + 数据点 + 图例与悬停明细；不再显示语言模型 / 语音识别模型 / 语音合成模型分类标签；悬停提示框按内容自适应宽度、限制在视口内并保持数值列完整显示；
 - 自有聚合存储仅保留最近 24 个自然月，每次实际刷新自动滚动清除超过期限的数据；
@@ -62,7 +64,9 @@
 | 月度用量 | 年粒度下展示 12 个月的 Token 消耗柱状图 / 明细表（含占比），月粒度下展示单月用量 |
 | 外部能力调用 | 统计核心内置工具之外的所有工具调用：MCP 工具、插件工具、联网搜索 / 抓取、浏览器、图像 / 视频生成、音频转写、外部连接器等 |
 | 24 个月滚动保留 | 自有聚合存储 `usage-store.json` 按自然月保留当前月 + 之前 23 个月；每次实际刷新合并新数据并删除早于窗口起始月份的历史桶 |
-| 主题与刷新 | 读取宿主 `theme` 切换明暗变量；每 5 分钟检查一次，有任务进行或源数据变化时刷新，无任务进行不刷新；右上角更新时间包含年月日与时分秒 |
+| 主题与刷新 | 读取宿主 `theme` 切换明暗变量；每 5 分钟检查一次，有任务进行或源数据变化时刷新，无任务进行不刷新；右上角更新时间包含年月日与时分秒；更新时间下方显示「界面样式灵感来自于小米MIMO开放平台后台」 |
+| 趋势图交互 | 悬停弹窗隐藏零值模型；极小数值柱条保底可见高度；按日粒度绘制，年周期覆盖全年每天 |
+| 多语言 | 完整中文 / English，英文布局自适应不重叠；`docs/FEATURES.md`、`docs/TESTING.md`、`docs/marketplace-icon.png`（512×512，< 100KB）供市场使用 |
 
 ## 数据口径
 
@@ -137,7 +141,7 @@ npm run package
 
 ### 方式三：手动安装
 
-将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.10.0/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
+将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.11.0/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
 
 ## 使用
 
@@ -209,6 +213,16 @@ MCP 工具：
 - 实际插件安装后的宿主内渲染 / 导入交互需在 Qoder 中确认；本仓库已完成独立预览、Edge 交互测试与 MCP 协议冒烟测试。
 - 自适应与稳定性：模型下拉 / 单模型下拉按选项最长文本动态计算宽度并限制在视口内；图例与长名称省略不撑破布局；大数值卡片自动缩放字号；窗口仅高度变化时不重建 DOM（仅宽度变化才重绘图表），空闲快照不重复渲染；服务端对并发构建串行化、按索引读取数据库 payload 并限制缓存规模。
 
+## 多语言与跨平台适配
+
+- 界面完整支持中文 / English：跟随 Qoder 界面语言（亦可用 `QODER_TOKEN_USAGE_LANG=en` 强制英文），包括静态文案、工具栏、图表 tooltip、空状态、错误提示、表格与 CSV 表头；英文下汇总卡片、工具栏、指标 tabs 与柱图列宽会按实际文本宽度自适应，避免错位。
+- Windows：已实机验证。
+- macOS / Linux：理论适配，无实机测试。适配内容：
+  - `.mcp.json` 使用 `${QODER_NODE_RUNTIME}` / `${QODER_PLUGIN_ROOT}`，不依赖 shell 或 Windows 路径分隔符；
+  - 运行时路径通过平台适配层自动探测：Windows `%APPDATA%/<appId>`、macOS `~/Library/Application Support/<appId>`、Linux `$XDG_CONFIG_HOME/<appId>` 或 `~/.config/<appId>`，并会动态扫描匹配 `com.qoder*` / `qoder*` 的目录；Qoder 主目录在 `~/.qoder-cn` 与 `~/.qoder` 间自动回退；
+  - 语言检测、LevelDB 路径、SQLite 读取（内置 `node:sqlite`）均走同一平台适配层。
+- 依赖策略：三端均不引入任何第三方 npm 依赖，只使用 Node.js 官方内置模块（`node:fs` / `node:path` / `node:os` / `node:sqlite`，要求 Node.js >= 22.5 稳定版）。为面向未来预留自动适配接口：`server/usage.mjs` 导出 `getPlatformAdapter()` 查看当前探测结果，并提供 `configurePlatformAdapter({ resolveHome, resolveAppData, resolveSqlite })` 钩子，可在不修改核心代码的情况下覆盖路径 / SQLite 解析逻辑；Qoder 数据目录名或表结构变化时可在此层补充适配。
+
 ## 开发与测试
 
 ```bash
@@ -220,6 +234,9 @@ npm run smoke
 
 # 生成独立预览 HTML（演示数据，不含真实用量）
 node scripts/preview.mjs --data demo --out preview.html
+
+# 生成英文预览 HTML
+node scripts/preview.mjs --data demo --lang en --out preview-en.html
 
 # 用本机真实数据生成预览（文件仅保存在本机，注意不要外发）
 node scripts/preview.mjs --data local --out local-preview.html
