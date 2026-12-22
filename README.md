@@ -4,7 +4,7 @@
 
 # 模型用量统计 · qoder-token-usage
 
-**在 Qoder 中查看本机模型 Token 消耗与外部能力调用；消耗趋势、排行、明细与月度用量全部按本地 Token 记录，不换算成任何货币，仅保留最近 24 个月数据。**
+**在 Qoder 中查看本机模型 Token 消耗与外部能力调用；消耗趋势、排行、明细与月度用量全部按本地 Token 记录，仅保留最近 24 个月数据。**
 
 [简体中文](README.md) · [English](README.en.md) · [功能说明](docs/FEATURES.md) · [测试说明](docs/TESTING.md)
 
@@ -35,7 +35,7 @@
 - 自有聚合存储仅保留最近 24 个自然月，每次实际刷新自动滚动清除超过期限的数据；
 - 自动跟随 Qoder 明暗主题；页面每 5 分钟检查一次，有任务进行或源数据变化时刷新，无任务进行不刷新；右上角更新时间显示到年月日时分秒（`更新于 YYYY-MM-DD HH:mm:ss`）。
 
-插件只展示 **模型 Token** 与 **Qoder Credits** 两类计数。其中 Credits 只出现在顶部「累计消耗」卡片，作为 Qoder 实扣 Credits 累计展示，不换算成实际或虚拟货币；所有消耗概览、用量统计、月度用量、图表、列表与导出均只按本地 Token 记录，即使某任务由 Qoder Credits 完成，也按本地实际 Token 统计。
+插件只展示 **模型 Token** 与 **Qoder Credits** 两类计数。其中 Credits 只出现在顶部「累计消耗」卡片，作为 Qoder 实扣 Credits 累计展示，所有消耗概览、用量统计、月度用量、图表、列表与导出均只按本地 Token 记录，即使某任务由 Qoder Credits 完成，也按本地实际 Token 统计。
 
 ## 界面预览
 
