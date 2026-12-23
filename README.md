@@ -13,6 +13,7 @@
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Qoder Marketplace](https://img.shields.io/badge/Qoder%20Marketplace-已上架-ff7a00.svg)](https://qoder.cn/marketplace/plugin?id=a886d5d6-c06e-45a0-8135-957f1b61daa7)
 [![Qoder CN Plugin](https://img.shields.io/badge/Qoder%20CN-Plugin-2ea44f.svg)](https://github.com/Roiyaru/qoder-token-usage)
 [![Local only](https://img.shields.io/badge/network-offline-success.svg)](#隐私与网络)
 
@@ -126,12 +127,20 @@
 
 前置要求：Qoder CN 桌面版（Windows / macOS；Linux 桌面版可运行 MCP 服务器，页面能力取决于宿主），Node.js 22.5+（使用内置 `node:sqlite` 读取应用数据库；不可用时自动退化为仅转录统计）。
 
-### 方式一：GitHub Releases（推荐）
+### 方式一：Qoder 官方插件市场（首选）
+
+在 Qoder CN 插件市场搜索「模型用量统计」，或直接打开官方市场页面安装：
+
+**[模型用量统计 · Qoder 官方插件市场](https://qoder.cn/marketplace/plugin?id=a886d5d6-c06e-45a0-8135-957f1b61daa7)**
+
+安装并启用后重载插件或重启 Qoder 即可使用，后续版本通过官方市场自动更新。
+
+### 方式二：GitHub Releases
 
 1. 打开 [Releases](https://github.com/Roiyaru/qoder-token-usage/releases/latest)，下载最新 `qoder-token-usage-<版本>.zip`，并用 `SHA256SUMS.txt` 校验。
 2. 在 Qoder CN 的扩展 / 插件管理中导入该 ZIP，启用后重载插件或重启 Qoder 即可使用。
 
-### 方式二：从源码打包
+### 方式三：从源码打包
 
 ```bash
 git clone https://github.com/Roiyaru/qoder-token-usage.git
@@ -141,7 +150,7 @@ npm run package
 
 生成的 `dist/qoder-token-usage-<版本>.zip` 与 `dist/SHA256SUMS.txt` 可直接导入 Qoder。
 
-### 方式三：手动安装
+### 方式四：手动安装
 
 将插件目录复制到 `~/.qoder-cn/plugins/cache/local/qoder-token-usage/0.11.1/`，并在已安装插件配置中登记 `qoder-token-usage@local`、启用插件。
 

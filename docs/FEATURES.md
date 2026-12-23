@@ -46,6 +46,12 @@
 
 ## 安装与使用
 
+### 首选：Qoder 官方插件市场
+
+在 Qoder CN 插件市场搜索「模型用量统计」，或直接打开官方市场页面安装：**[模型用量统计 · Qoder Marketplace](https://qoder.cn/marketplace/plugin?id=a886d5d6-c06e-45a0-8135-957f1b61daa7)**。
+
+### 备选：本地 ZIP 安装
+
 1. 在 Qoder CN 的扩展 / 插件管理中选择本地插件 ZIP，导入 `qoder-token-usage-0.11.1.zip` 并启用。
 2. 重载插件或重启 Qoder。
 3. 通过以下入口打开面板：

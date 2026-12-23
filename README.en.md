@@ -13,6 +13,7 @@
 [![Release](https://img.shields.io/github/v/release/Roiyaru/qoder-token-usage?label=release)](https://github.com/Roiyaru/qoder-token-usage/releases/latest)
 [![CI](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/Roiyaru/qoder-token-usage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Qoder Marketplace](https://img.shields.io/badge/Qoder%20Marketplace-Listed-ff7a00.svg)](https://qoder.cn/marketplace/plugin?id=a886d5d6-c06e-45a0-8135-957f1b61daa7)
 
 <img src="docs/preview.png" alt="Light theme preview" width="920" />
 
@@ -77,6 +78,16 @@ On every real refresh: compute the 24-calendar-month window → ignore older sou
 ## Install
 
 Requires Qoder CN Desktop and Node.js 22.5+ (built-in `node:sqlite`; without it the plugin degrades to transcript-only estimates).
+
+### Option 1: Qoder Official Plugin Marketplace (Recommended)
+
+Search for **模型用量统计** in the Qoder CN plugin marketplace, or install directly from the official listing:
+
+**[Model Usage Statistics · Qoder Marketplace](https://qoder.cn/marketplace/plugin?id=a886d5d6-c06e-45a0-8135-957f1b61daa7)**
+
+Enable it, then reload plugins or restart Qoder. Future updates are delivered through the official marketplace.
+
+### Option 2: GitHub Releases
 
 1. Download the latest `qoder-token-usage-<version>.zip` from [Releases](https://github.com/Roiyaru/qoder-token-usage/releases/latest) and verify it against `SHA256SUMS.txt`.
 2. Import the ZIP in Qoder CN's Extensions / Plugins manager and enable it, then reload plugins or restart Qoder.
