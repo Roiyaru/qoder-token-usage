@@ -1266,7 +1266,7 @@ function renderUsageSection() {
   els.usageBody.innerHTML =
     `<div class="usage-legend">${buildUsageLegendHTML(data, state.usageMode, state.usageModel)}</div>` +
     `<div class="usage-chart-wrap" id="usage-chart"></div>` +
-    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span><span>${escapeHtml(t("Token 与缓存拆分为本地估算 · 不换算成货币", "Token and cache splits are local estimates · no currency conversion"))}</span></div>`;
+    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span></div>`;
   drawUsageChart(els.usageBody.querySelector("#usage-chart"), data, state.usageMode, state.usageModel, "tokens");
 }
 
@@ -1310,7 +1310,7 @@ function renderRequestsSection() {
   els.requestsBody.innerHTML =
     `<div class="usage-legend">${buildUsageLegendHTML(data, state.requestMode, state.requestModel)}</div>` +
     `<div class="usage-chart-wrap" id="requests-chart"></div>` +
-    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span><span>${escapeHtml(t("按模型请求次数统计 · 与用量统计同一筛选条件", "Counted per model · same filters as Usage Statistics"))}</span></div>`;
+    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span></div>`;
   drawUsageChart(els.requestsBody.querySelector("#requests-chart"), data, state.requestMode, state.requestModel, "requests");
 }
 
@@ -1896,7 +1896,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.11.2" },
+    appInfo: { name: "qoder-token-usage", version: "0.11.3" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {
