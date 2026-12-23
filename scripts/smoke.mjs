@@ -369,7 +369,7 @@ async function main() {
           capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
         },
       });
-      assert(init.result.serverInfo.version === "0.11.1", "server version mismatch");
+      assert(init.result.serverInfo.version === "0.11.2", "server version mismatch");
       const listed = await ui.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       assert(listed.result.tools.length === 4, "MCP Apps host should see all 4 tools");
       assert(listed.result.tools.every((tool) => tool.name !== "open_token_usage" || tool.icons?.[0]?.src?.startsWith("data:image/png;base64,")), "entrypoint icon missing");

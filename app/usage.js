@@ -375,22 +375,27 @@ function periodLabel() {
   return state.gran === "year" ? yearLabel(state.yearPeriod) : state.monthPeriod;
 }
 
-function filterRows(gran, period, predicate) {
+function filterRows(gran, period, predicate, model = state.model) {
   if (!payload || state.kind === "batch") return [];
   return (payload.rows || []).filter(
     (row) =>
       row.d.startsWith(period) &&
-      (state.model === "all" || (payload.models[row.m] || "") === state.model) &&
+      (model === "all" || (payload.models[row.m] || "") === model) &&
       predicate(row),
   );
 }
 
+// 工具栏模型筛选只作用于消耗概览 / 月度用量；用量统计与请求次数各自独立筛选。
 function rowsFor(gran, period) {
-  return filterRows(gran, period, (row) => row.t > 0);
+  return filterRows(gran, period, (row) => row.t > 0, state.model);
+}
+
+function baseRowsFor(gran, period) {
+  return filterRows(gran, period, (row) => row.t > 0, "all");
 }
 
 function requestRowsFor(gran, period) {
-  return filterRows(gran, period, (row) => row.r > 0);
+  return filterRows(gran, period, (row) => row.r > 0, "all");
 }
 
 function buildDaySeries(rows, ym) {
@@ -1222,7 +1227,7 @@ function drawUsageChart(container, data, mode, selectedModel, metric = "tokens")
 }
 
 function renderUsageSection() {
-  const rows = rowsFor(state.gran, currentPeriod());
+  const rows = baseRowsFor(state.gran, currentPeriod());
   const total = sumRows(rows);
   const hasData = rows.length > 0 && total.tokens > 0;
   const data = hasData ? buildUsageChartData(rows, state.gran, currentPeriod(), "tokens") : null;
@@ -1891,7 +1896,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.11.1" },
+    appInfo: { name: "qoder-token-usage", version: "0.11.2" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {
