@@ -1,6 +1,6 @@
 # 测试说明 · Testing Guide
 
-适用版本：v0.11.4
+适用版本：v0.11.5
 
 > 界面样式灵感来自于小米MIMO开放平台后台（打开面板后可在右上角更新时间下方核对）。
 
@@ -11,10 +11,10 @@ npm run check   # Node 语法检查（服务端、前端脚本、工具脚本）
 npm run smoke   # 合成数据端到端测试：临时 Qoder 目录 + SQLite + MCP stdio + 24 个月滚动清理
 node scripts/preview.mjs --data demo --lang zh --out preview-zh.html
 node scripts/preview.mjs --data demo --lang en --out preview-en.html
-npm run package # 生成 dist/qoder-token-usage-0.11.4.zip 与 SHA256SUMS.txt
+npm run package # 生成 dist/qoder-token-usage-0.11.5.zip 与 SHA256SUMS.txt
 ```
 
-预期：`check` 无报错；`smoke` 输出 `smoke ok: ...`；预览 HTML 可直接用浏览器打开（演示数据）；打包输出 0.11.4 压缩包与 SHA-256。
+预期：`check` 无报错；`smoke` 输出 `smoke ok: ...`；预览 HTML 可直接用浏览器打开（演示数据）；打包输出 0.11.5 压缩包与 SHA-256。
 
 ## 2. 功能验收清单
 

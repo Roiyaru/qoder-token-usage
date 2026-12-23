@@ -1723,8 +1723,12 @@ export async function getUsageOverview({ force = false } = {}) {
       // a failed in-flight build must not block a manual refresh
     }
   }
-  if (!force && !memoryCache.data && Date.now() - SERVER_BOOT_AT < 5000) {
-    await sleep(350);
+  // 启动保护：Qoder 刚拉起插件时先让主程序完成界面加载，再开始首次数据构建，
+  // 避免插件与主程序争抢资源导致启动卡顿。可通过环境变量调整等待时间（毫秒）。
+  if (!force && !memoryCache.data) {
+    const graceMs = Math.max(0, Number(process.env.QODER_TOKEN_USAGE_STARTUP_DELAY_MS ?? 5000) || 0);
+    const remain = graceMs - (Date.now() - SERVER_BOOT_AT);
+    if (remain > 0) await sleep(remain);
   }
   const run = async () => {
     const source = await inspectSource();

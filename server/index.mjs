@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getUsageOverview, detectInterfaceLanguage } from "./usage.mjs";
 
 const RESOURCE_URI = "ui://qoder-token-usage/usage.html";
-const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.4" };
+const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.5" };
 
 let assetsPromise = null;
 function buildPageHtml(html, script, lang = "zh") {
@@ -308,3 +308,29 @@ process.stdin.on("data", (chunk) => {
     process.exit(1);
   }
 });
+
+// 硬生命周期：Qoder 关闭（stdin 断开 / 父进程退出 / 终止信号）时立即退出，
+// 不残留后台进程；父进程存活检测兜底处理管道未关闭的情况。
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  process.exit(0);
+}
+process.stdin.on("end", shutdown);
+process.stdin.on("close", shutdown);
+process.stdout.on("error", shutdown);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+process.on("SIGHUP", shutdown);
+const parentPid = Number(process.ppid) || 0;
+if (parentPid > 0) {
+  const parentWatch = setInterval(() => {
+    try {
+      process.kill(parentPid, 0);
+    } catch {
+      shutdown();
+    }
+  }, 2000);
+  parentWatch.unref();
+}
