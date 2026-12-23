@@ -27,8 +27,9 @@
 - **Token history card** — cached input, uncached input, output tokens and input cache hit rate for both realtime and batch inference.
 - **External capability calls** — counts tool calls outside Qoder's core local toolset: MCP/plugin tools, web search/fetch, browser, image/video generation, audio transcription, connectors, etc.
 - **Usage overview** — total / model / session / project rankings, all token-based (no Credits columns). Model / session / project rankings use a three-column layout aligned with the header blocks, fill the middle gap with bars, scroll vertically inside the card, and show total tokens, cached input tokens and input cache hit rate on hover.
-- **Token usage chart** — `Token 总消耗` (stacked model bars + smooth total line) and `单模型 Token 消耗` (model dropdown + smooth line/area). Data is always daily: each day of the month in month mode, every day of the year (365/366 points) in year mode.
-- **Request count chart** — same layout and the same total / single-model switch and dropdown, also always daily.
+- **Token usage chart** — `Token 总消耗` (stacked model bars + smooth total line) and `单模型 Token 消耗` (model dropdown + smooth line/area). Data is always daily: each day of the month in month mode, every day of the year (365/366 points) in year mode. The chart footer only shows the period; the former footer notes have been removed.
+- **Request count chart** — same layout and the same total / single-model switch and dropdown, also always daily. Its footer also only shows the period.
+- **Independent model filters** — the toolbar model filter only applies to Usage Overview and Monthly Usage. The Token Usage and Request Count panels always compute from all models and are controlled only by their own single-model dropdowns; the three filters never affect each other.
 - **Monthly usage** — monthly Token chart/table; Credits never appear in trends, rankings or exports.
 - **Rolling 24-month storage** — plugin-owned aggregate store keeps the current calendar month plus the previous 23 months and prunes expired buckets on every real refresh.
 - **Chinese / English UI** — follows the Qoder interface language (or `QODER_TOKEN_USAGE_LANG=en`); English layout adapts card, toolbar, tab and bar-value widths. Chart tooltips hide zero-value models and tiny bars keep a visible minimum height.
