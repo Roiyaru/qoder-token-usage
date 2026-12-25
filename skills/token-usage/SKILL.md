@@ -1,6 +1,6 @@
 ---
 name: token-usage
-description: 查看 Qoder 本机模型用量与外部能力调用：累计消耗（Credits 与 Token）、Token 消耗趋势、模型/会话/项目排行、Token 用量趋势图（Token 总消耗 / 单模型 Token 消耗）、请求次数趋势大卡、外部能力调用次数与月度用量。当用户提到 token 用量、用量统计、模型用量、用了多少 token、Credits 消耗、积分消耗、外部能力调用、月度用量、用量面板时使用。数据来自本机只读统计，不联网，每 5 分钟检查、无任务进行不刷新，仅保留最近 24 个月。 / View local Qoder model usage and external capability calls: cumulative Credits and tokens, token consumption charts, model/session/project rankings, token usage trend chart (total and per-model views), request-count trend card, external capability calls and monthly usage. Local read-only stats, no network, 5-minute checks that skip refresh when no task is active, rolling 24-month retention.
+description: 查看 Qoder 本机模型用量与外部能力调用：累计消耗（Credits 与 Token）、Token 消耗趋势、模型/会话/项目排行、Token 用量趋势图（Token 总消耗 / 单模型 Token 消耗）、请求次数趋势大卡、外部能力调用次数、月度用量，以及按会话查看模型 Token 明细与官方 API 价格估算。当用户提到 token 用量、用量统计、模型用量、用了多少 token、Credits 消耗、积分消耗、外部能力调用、月度用量、用量面板、按会话费用、API 价格、模型价格时使用。数据来自本机只读统计与内置 Arena 模型价格快照，运行时不联网，每 5 分钟检查、无任务进行不刷新，仅保留最近 24 个月。 / View local Qoder model usage and external capability calls: cumulative Credits and tokens, token consumption charts, model/session/project rankings, token usage trend chart (total and per-model views), request-count trend card, external capability calls, monthly usage, and a bottom per-session card with model tokens and estimated official API cost. Local read-only stats with a bundled Arena price snapshot, no runtime network, 5-minute checks that skip refresh when no task is active, rolling 24-month retention.
 ---
 
 # 模型用量统计
@@ -20,7 +20,8 @@ description: 查看 Qoder 本机模型用量与外部能力调用：累计消耗
 
 ## 数据口径（汇报时须遵守）
 
-- **消耗概览 / 用量统计 / 月度用量**：全部按本地 Token 记录，即使某任务由 Qoder Credits 完成，也以本地实际 Token 计入趋势、排行、用量曲线与占比，不换算成任何货币。
+- **消耗概览 / 用量统计 / 月度用量**：全部按本地 Token 记录，即使某任务由 Qoder Credits 完成，也以本地实际 Token 计入趋势、排行、用量曲线与占比；Credits 仅作计数，不换算成货币。
+- **会话模型用量与 API 价格（页面最底部大卡，人民币）**：按会话分组展示最近一次使用的模型、输入 Token、输入缓存 Token、输入缓存命中率、输出 Token、总 Token 与估算 API 价格（¥，保留两位小数）；多模型会话单击后可展开同会话其他模型的数据与价格。价格来自插件内置的 Arena 评测模型官方价格快照（113 个模型、111 个可定价，免费 / 限免类不纳入）：中国模型直接使用国内官网人民币标价，仅国外模型使用国际官网美元标价并按最近一次中国银行（BOC）公布的美元现汇卖出价折算：`（未命中缓存输入 × 输入单价 + 命中缓存输入 × 缓存单价 + 输出 × 输出单价）÷ 1,000,000`（国外模型再乘以 BOC 汇率）。DeepSeek V4 系列按官方峰谷计价：高峰为北京时间工作日 09:00–12:00、14:00–18:00（中国法定节假日除外），高峰价为低谷价 2 倍，周末与节假日按低谷价，按每次记录时间自动分段计算。仅作参考估算，不代表实际账单；缓存价未公开时按输入价折算，未收录价格的模型不计入合计。
 - **按日粒度**：用量趋势图与请求次数卡的数据始终以日为单位，即使顶部选择「年」也按全年每一天（365/366 个日点）绘制，横轴标注每月 1 日，悬停显示具体日期；月度用量与消耗概览在年粒度下仍按月汇总。
 - **用量趋势图**：面板头部显示「Token 总消耗 / 单模型 Token 消耗 | 数值 Tokens」，右侧同名标签切换两种视图。`Token 总消耗` 用按模型堆叠柱 + 平滑总消耗折线呈现；`单模型 Token 消耗` 用模型下拉选择单个模型并显示该模型折线 / 面积图与数值。悬停提示框按内容自适应宽度并限制在视口内，数值列完整显示不截断。不再显示语言模型 / 语音识别模型 / 语音合成模型分类标签；无 Token 数据时显示空态。
 - **顶部累计消耗**：左侧卡片统一为「小标签在上、数值在下」；上方 `Credits 消耗` 为 Qoder 实扣 Credits 累计（仅计数，不换算成实际或虚拟货币），下方 `Token 消耗` 为本地 Token 消耗总量。左侧数值支持紧凑单位换算：Credits 超过 1 万显示 `xx.xxK`，Token 超过 1B 显示 `xxxx.xxM`；悬停标题可查看精确值。
@@ -41,4 +42,4 @@ description: 查看 Qoder 本机模型用量与外部能力调用：累计消耗
 
 ## 隐私与卸载
 
-全程只读本机 `~/.qoder-cn` 会话转录与 Qoder 应用数据库 `main.sqlite`，不联网、不上传、不修改任何 Qoder 文件。唯一写入是插件自己的目录 `~/.qoder-cn/token-usage/`：`index.json` 解析缓存与 `usage-store.json` 近 24 个月聚合存储，均只含计数、时间戳、模型、会话标识与外部工具调用计数，不含提问正文；过期数据在每次实际刷新时自动清除。卸载 = 移除本插件并删除 `~/.qoder-cn/token-usage/`。
+全程只读本机 `~/.qoder-cn` 会话转录与 Qoder 应用数据库 `main.sqlite`，运行时不联网、不上传、不修改任何 Qoder 文件；API 价格使用随插件打包的 `server/model-prices.json` 离线匹配。唯一写入是插件自己的目录 `~/.qoder-cn/token-usage/`：`index.json` 解析缓存与 `usage-store.json` 近 24 个月聚合存储，均只含计数、时间戳、模型、会话标识与外部工具调用计数，不含提问正文；过期数据在每次实际刷新时自动清除。卸载 = 移除本插件并删除 `~/.qoder-cn/token-usage/`。

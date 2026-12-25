@@ -1,6 +1,6 @@
 {
   "name": "qoder-token-usage",
-  "version": "0.11.5",
+  "version": "0.12.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server/index.mjs",
-    "check": "node --check server/index.mjs && node --check server/usage.mjs && node --check app/usage.js && node --check scripts/smoke.mjs && node --check scripts/preview.mjs && node --check scripts/package.mjs",
+    "check": "node --check server/index.mjs && node --check server/usage.mjs && node --check server/pricing.mjs && node --check app/usage.js && node --check scripts/smoke.mjs && node --check scripts/preview.mjs && node --check scripts/package.mjs && node --check scripts/update-model-prices.mjs",
     "smoke": "node scripts/smoke.mjs",
     "preview": "node scripts/preview.mjs",
     "package": "node scripts/package.mjs"

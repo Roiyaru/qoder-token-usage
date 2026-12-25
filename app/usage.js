@@ -71,6 +71,10 @@ const els = {
   monthlySummaryValue: $("monthly-summary-value"),
   monthlyBody: $("monthly-body"),
   monthlyEmpty: $("monthly-empty"),
+  sessionCostTotal: $("session-cost-total"),
+  sessionCostCoverage: $("session-cost-coverage"),
+  sessionCostSelect: $("session-cost-select"),
+  sessionCostBody: $("session-cost-body"),
   chartTip: $("chart-tip"),
   toast: $("toast"),
   exportDialog: $("export-dialog"),
@@ -94,6 +98,8 @@ const state = {
   usageModel: "all",
   requestMode: "total",
   requestModel: "all",
+  sessionCostSession: "all",
+  sessionCostExpanded: new Set(),
 };
 let periodPickerYear = null;
 
@@ -178,6 +184,9 @@ const STATIC_EN = {
   "单模型请求次数": "Single Model Requests",
   "选择单模型（请求次数）": "Select model (requests)",
   "年度 Token 消耗": "Annual Token Usage",
+  "会话模型用量与 API 价格": "Session Model Usage & API Cost",
+  "估算 API 价格（人民币）": "Estimated API cost (CNY)",
+  "选择会话": "Select session",
   "导出 CSV": "Export CSV",
   "消耗概览维度": "Consumption overview dimensions",
   "关闭": "Close",
@@ -257,6 +266,30 @@ function fmtHitRate(cached, uncached) {
   const u = Math.max(0, Number(uncached) || 0);
   const total = c + u;
   return `${total > 0 ? ((c / total) * 100).toFixed(2) : "0.00"}%`;
+}
+
+function cnyRate() {
+  const rate = Number(payload?.pricing?.meta?.exchangeRate?.rate);
+  return Number.isFinite(rate) && rate > 0 ? rate : 0;
+}
+
+function toCny(value, price) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return NaN;
+  if (price?.currency === "CNY") return n;
+  const rate = cnyRate();
+  return rate > 0 ? n * rate : NaN;
+}
+
+function fmtCny(n) {
+  const value = Number(n);
+  if (!Number.isFinite(value)) return "—";
+  return `¥${Math.max(0, value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtPriceCny(value, price) {
+  const cny = toCny(value, price);
+  return Number.isFinite(cny) ? fmtCny(cny) : "—";
 }
 
 let measureCtx = null;
@@ -348,7 +381,18 @@ function emptyHTML(extraClass = "") {
 }
 
 function emptyAgg() {
-  return { turns: 0, requests: 0, credits: 0, tokens: 0, cached: 0, uncached: 0, output: 0 };
+  return {
+    turns: 0,
+    requests: 0,
+    credits: 0,
+    tokens: 0,
+    cached: 0,
+    uncached: 0,
+    output: 0,
+    peakCached: 0,
+    peakUncached: 0,
+    peakOutput: 0,
+  };
 }
 
 function addRow(agg, row) {
@@ -359,6 +403,9 @@ function addRow(agg, row) {
   agg.cached += row.ca;
   agg.uncached += row.u;
   agg.output += row.o;
+  agg.peakCached += Math.max(0, Number(row.pca) || 0);
+  agg.peakUncached += Math.max(0, Number(row.pu) || 0);
+  agg.peakOutput += Math.max(0, Number(row.po) || 0);
 }
 
 function sumRows(rows) {
@@ -1387,6 +1434,383 @@ function renderMonthlyView() {
   els.monthlyBody.innerHTML = tableHTML(headers, rowsHtml, totalHtml, footLeft, footRight);
 }
 
+function mergeAgg(target, source) {
+  target.turns += source.turns;
+  target.requests += source.requests;
+  target.credits += source.credits;
+  target.tokens += source.tokens;
+  target.cached += source.cached;
+  target.uncached += source.uncached;
+  target.output += source.output;
+  target.peakCached += Number(source.peakCached) || 0;
+  target.peakUncached += Number(source.peakUncached) || 0;
+  target.peakOutput += Number(source.peakOutput) || 0;
+}
+
+function sessionPriceFor(modelName) {
+  return payload?.pricing?.byModel?.[modelName] || null;
+}
+
+function sessionPeakSplit(agg) {
+  const cached = Math.max(0, Number(agg.cached) || 0);
+  const uncached = Math.max(0, Number(agg.uncached) || 0);
+  const output = Math.max(0, Number(agg.output) || 0);
+  const peakCached = Math.min(cached, Math.max(0, Number(agg.peakCached) || 0));
+  const peakUncached = Math.min(uncached, Math.max(0, Number(agg.peakUncached) || 0));
+  const peakOutput = Math.min(output, Math.max(0, Number(agg.peakOutput) || 0));
+  return {
+    peak: { cached: peakCached, uncached: peakUncached, output: peakOutput },
+    off: { cached: cached - peakCached, uncached: uncached - peakUncached, output: output - peakOutput },
+  };
+}
+
+function sessionCostOf(agg, price) {
+  if (!price) return null;
+  const rate = price.currency === "CNY" ? 1 : cnyRate();
+  if (!(rate > 0)) return null;
+  const split = sessionPeakSplit(agg);
+  const partCost = (part, rates) =>
+    (part.uncached * Math.max(0, Number(rates.input) || 0) +
+      part.cached * Math.max(0, Number(rates.cachedInput) || 0) +
+      part.output * Math.max(0, Number(rates.output) || 0)) /
+    1e6;
+  let native = partCost(split.off, price);
+  if (price.peak) native += partCost(split.peak, price.peak);
+  return native * rate;
+}
+
+function buildSessionCostData(rows) {
+  const pairMap = new Map();
+  for (const row of rows) {
+    const key = `${row.s}|${row.m}`;
+    let item = pairMap.get(key);
+    if (!item) {
+      item = { s: row.s, m: row.m, agg: emptyAgg(), lastTs: 0, lastDay: "" };
+      pairMap.set(key, item);
+    }
+    addRow(item.agg, row);
+    const ts = Number(row.lt) || 0;
+    if (ts > item.lastTs) item.lastTs = ts;
+    if (typeof row.d === "string" && row.d > item.lastDay) item.lastDay = row.d;
+  }
+  const sessionMap = new Map();
+  for (const item of pairMap.values()) {
+    const meta = payload.sessions[item.s] || {};
+    const modelName = payload.models[item.m] || t("未知模型", "Unknown model");
+    const price = sessionPriceFor(modelName);
+    const cost = sessionCostOf(item.agg, price);
+    let session = sessionMap.get(item.s);
+    if (!session) {
+      session = {
+        s: item.s,
+        key: String(meta.id || item.s),
+        title:
+          meta.title ||
+          t(`会话 ${String(meta.id || "").slice(0, 8)}`, `Session ${String(meta.id || "").slice(0, 8)}`),
+        project: meta.project || "",
+        items: [],
+        primary: null,
+        others: [],
+        agg: emptyAgg(),
+        cost: 0,
+      };
+      sessionMap.set(item.s, session);
+    }
+    session.items.push({ ...item, modelName, price, cost });
+    mergeAgg(session.agg, item.agg);
+    if (cost != null) session.cost += cost;
+  }
+  const sessions = [...sessionMap.values()];
+  for (const session of sessions) {
+    session.items.sort(
+      (a, b) =>
+        b.lastTs - a.lastTs ||
+        String(b.lastDay).localeCompare(String(a.lastDay)) ||
+        b.agg.tokens - a.agg.tokens ||
+        a.modelName.localeCompare(b.modelName),
+    );
+    session.primary = session.items[0];
+    session.others = session.items.slice(1).sort(
+      (a, b) =>
+        (b.cost ?? -1) - (a.cost ?? -1) ||
+        b.agg.tokens - a.agg.tokens ||
+        a.modelName.localeCompare(b.modelName),
+    );
+  }
+  sessions.sort(
+    (a, b) => b.cost - a.cost || b.agg.tokens - a.agg.tokens || a.title.localeCompare(b.title),
+  );
+  return sessions;
+}
+
+function computeSessionCostTotals(sessions) {
+  const total = emptyAgg();
+  const pricedModels = new Set();
+  const unpricedModels = new Set();
+  let cost = 0;
+  for (const session of sessions) {
+    mergeAgg(total, session.agg);
+    cost += session.cost;
+    for (const item of session.items) {
+      if (item.cost != null) pricedModels.add(item.modelName);
+      else unpricedModels.add(item.modelName);
+    }
+  }
+  return { total, cost, pricedModels, unpricedModels };
+}
+
+function rateLine(price, rates, cachePriced, labelZh, labelEn) {
+  const fmt = (value) => fmtPriceCny(value, price);
+  const cache = cachePriced
+    ? t(`缓存 ${fmt(rates.cachedInput)}`, `cache ${fmt(rates.cachedInput)}`)
+    : t(`缓存按输入价 ${fmt(rates.input)}`, `cache billed at input ${fmt(rates.input)}`);
+  const zhPrefix = labelZh ? `${labelZh} ` : "";
+  const enPrefix = labelEn ? `${labelEn} ` : "";
+  return t(
+    `${zhPrefix}输入 ${fmt(rates.input)} · ${cache} · 输出 ${fmt(rates.output)} / 1M`,
+    `${enPrefix}in ${fmt(rates.input)} · ${cache} · out ${fmt(rates.output)} / 1M`,
+  );
+}
+
+function modelPriceSub(price) {
+  if (!price) return t("未收录官方价格", "Official price unavailable");
+  if (price.peak) {
+    const fmt = (value) => fmtPriceCny(value, price);
+    const units = (rates) =>
+      t(
+        `入${fmt(rates.input)}/缓${fmt(rates.cachedInput)}/出${fmt(rates.output)}`,
+        `in ${fmt(rates.input)}/cache ${fmt(rates.cachedInput)}/out ${fmt(rates.output)}`,
+      );
+    return t(
+      `峰谷 低谷 ${units(price)} · 高峰 ${units(price.peak)} / 1M`,
+      `peak/off-peak off ${units(price)} · peak ${units(price.peak)} / 1M`,
+    );
+  }
+  return rateLine(price, price, price.cachePriced, "", "");
+}
+
+function sessionItemCostTitle(item) {
+  if (!item.price || item.cost == null) return t("未收录官方价格", "Official price unavailable");
+  const price = item.price;
+  const fmt = (value) => fmtPriceCny(value, price);
+  if (price.peak) {
+    const { peak, off } = sessionPeakSplit(item.agg);
+    const line = (labelZh, labelEn, part, rates, cachePriced) =>
+      t(
+        `${labelZh}：未命中输入 ${fmtInt(part.uncached)} × ${fmt(rates.input)}/1M，缓存输入 ${fmtInt(part.cached)} × ${fmt(rates.cachedInput)}/1M${cachePriced ? "" : "（按输入价）"}，输出 ${fmtInt(part.output)} × ${fmt(rates.output)}/1M`,
+        `${labelEn}: uncached input ${fmtInt(part.uncached)} × ${fmt(rates.input)}/1M, cached input ${fmtInt(part.cached)} × ${fmt(rates.cachedInput)}/1M${cachePriced ? "" : " (billed at input)"}, output ${fmtInt(part.output)} × ${fmt(rates.output)}/1M`,
+      );
+    return [
+      line("高峰时段", "Peak", peak, price.peak, price.cachePriced),
+      line("低谷时段", "Off-peak", off, price, price.cachePriced),
+    ].join("\n");
+  }
+  const agg = item.agg;
+  return t(
+    `未命中缓存输入：${fmtInt(agg.uncached)} × ${fmt(price.input)}/1M\n` +
+      `缓存输入：${fmtInt(agg.cached)} × ${fmt(price.cachedInput)}/1M${price.cachePriced ? "" : "（按输入价）"}\n` +
+      `输出：${fmtInt(agg.output)} × ${fmt(price.output)}/1M`,
+    `Uncached input: ${fmtInt(agg.uncached)} × ${fmt(price.input)}/1M\n` +
+      `Cached input: ${fmtInt(agg.cached)} × ${fmt(price.cachedInput)}/1M${price.cachePriced ? "" : " (billed at input)"}\n` +
+      `Output: ${fmtInt(agg.output)} × ${fmt(price.output)}/1M`,
+  );
+}
+
+function sessionCostDataCellsHTML(item) {
+  const agg = item.agg;
+  const costTitle = sessionItemCostTitle(item);
+  const priceHtml =
+    item.price && item.cost != null
+      ? `<td class="num cost-value" title="${escapeHtml(costTitle)}">${fmtCny(item.cost)}</td>`
+      : `<td class="num cost-missing" title="${escapeHtml(costTitle)}">—</td>`;
+  const priceSub = modelPriceSub(item.price);
+  return (
+    `<td class="model-cell"><span class="cell-main" title="${escapeHtml(item.modelName)}">${escapeHtml(item.modelName)}</span>` +
+    `<span class="cell-sub" title="${escapeHtml(priceSub)}">${escapeHtml(priceSub)}</span></td>` +
+    `<td class="num" title="${escapeHtml(t(`未命中缓存 ${fmtInt(agg.uncached)}`, `Uncached ${fmtInt(agg.uncached)}`))}">${fmtInt(agg.cached + agg.uncached)}</td>` +
+    `<td class="num">${fmtInt(agg.cached)}</td>` +
+    `<td class="num">${fmtHitRate(agg.cached, agg.uncached)}</td>` +
+    `<td class="num">${fmtInt(agg.output)}</td>` +
+    `<td class="num">${fmtInt(agg.tokens)}</td>` +
+    priceHtml
+  );
+}
+
+function exchangeRateNote(meta) {
+  const fx = meta?.exchangeRate;
+  const rate = Number(fx?.rate);
+  if (!Number.isFinite(rate) || !(rate > 0)) return "";
+  const when = fx.publishedAt || "—";
+  return t(
+    `打包时内置汇率：1 USD = ¥${rate.toFixed(4)}（中国银行 ${when}）。`,
+    `Bundled FX rate at packaging time: 1 USD = ¥${rate.toFixed(4)} (Bank of China ${when}).`,
+  );
+}
+
+function peakPricingNote() {
+  return t("部分模型有峰谷计费规则。", "Some models use peak/off-peak pricing.");
+}
+
+function sessionCostTableHTML(sessions, totals, meta, modelCount) {
+  const headers = [
+    { label: t("会话", "Session") },
+    { label: t("模型", "Model") },
+    { label: t("输入 Token", "Input tokens"), num: true },
+    { label: t("输入缓存 Token", "Cached input tokens"), num: true },
+    { label: t("输入缓存命中率", "Input cache hit rate"), num: true },
+    { label: t("输出 Token", "Output tokens"), num: true },
+    { label: t("总 Token", "Total tokens"), num: true },
+    { label: t("API 价格", "API cost"), num: true },
+  ];
+  const caret = `<svg class="session-cost-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+  const rowsHtml = [];
+  for (const session of sessions) {
+    const primary = session.primary;
+    const others = session.others;
+    const expandable = others.length > 0;
+    const expanded = expandable && state.sessionCostExpanded.has(session.key);
+    const sessionSub = [
+      session.project,
+      t(`${session.items.length} 个模型`, `${session.items.length} model${session.items.length === 1 ? "" : "s"}`),
+      t(`合计 ${fmtCny(session.cost)}`, `total ${fmtCny(session.cost)}`),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const sessionTitleAttr = expandable
+      ? `${session.title} · ${t("点击查看其他模型", "Click to show other models")}`
+      : session.title;
+    const mainRowClass = `session-cost-row${expandable ? " expandable" : ""}${expanded ? " expanded" : ""}`;
+    const rowAttrs = expandable
+      ? ` data-session-cost-toggle="${escapeHtml(session.key)}" tabindex="0" role="button" aria-expanded="${expanded}"`
+      : "";
+    rowsHtml.push(
+      `<tr class="${mainRowClass}"${rowAttrs}>` +
+        `<td class="session-cell">` +
+        `<span class="cell-main session-cost-title">` +
+        `<span class="session-cost-caret-wrap">${expandable ? caret : ""}</span>` +
+        `<span class="session-cost-title-text" title="${escapeHtml(sessionTitleAttr)}">${escapeHtml(session.title)}</span>` +
+        `</span>` +
+        `<span class="cell-sub" title="${escapeHtml(sessionSub)}">${escapeHtml(sessionSub)}</span></td>` +
+        sessionCostDataCellsHTML(primary) +
+        `</tr>`,
+    );
+    if (expanded) {
+      const otherRows = others.map((item) => `<tr>${sessionCostDataCellsHTML(item)}</tr>`).join("");
+      rowsHtml.push(
+        `<tr class="session-cost-detail-row"><td colspan="8">` +
+          `<div class="session-cost-detail">` +
+          `<div class="session-cost-detail-label">${escapeHtml(
+            t(
+              `其他模型（${others.length}）· 默认展示最近一次使用的模型`,
+              `Other models (${others.length}) · latest used model shown above`,
+            ),
+          )}</div>` +
+          `<table class="data-table session-cost-subtable">` +
+          `<thead><tr>${headers
+            .slice(1)
+            .map((header) => `<th class="${header.num ? "num" : ""}">${escapeHtml(header.label)}</th>`)
+            .join("")}</tr></thead>` +
+          `<tbody>${otherRows}</tbody></table></div></td></tr>`,
+      );
+    }
+  }
+  const total = totals.total;
+  const totalHtml =
+    `<td colspan="2">${escapeHtml(
+      t(
+        `合计（${sessions.length} 个会话 · ${modelCount} 个模型）`,
+        `Total (${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${modelCount} model${modelCount === 1 ? "" : "s"})`,
+      ),
+    )}</td>` +
+    `<td class="num">${fmtInt(total.cached + total.uncached)}</td>` +
+    `<td class="num">${fmtInt(total.cached)}</td>` +
+    `<td class="num">${fmtHitRate(total.cached, total.uncached)}</td>` +
+    `<td class="num">${fmtInt(total.output)}</td>` +
+    `<td class="num">${fmtInt(total.tokens)}</td>` +
+    `<td class="num">${fmtCny(totals.cost)}</td>`;
+  const footLeft = t(
+    `统计周期：${periodLabel()} · ${sessions.length} 个会话 · 共 ${fmtInt(total.turns)} 轮 / ${fmtInt(total.requests)} 次请求`,
+    `Period: ${periodLabel()} · ${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${fmtInt(total.turns)} turns / ${fmtInt(total.requests)} requests`,
+  );
+  const footRight = t(
+    `更新于 ${meta.updatedAt || "—"}`,
+    `Updated ${meta.updatedAt || "—"}`,
+  );
+  const hasPeakPricing = sessions.some((session) => session.items.some((item) => item.price?.peak));
+  const hasForeignPricing = sessions.some((session) =>
+    session.items.some((item) => item.price && item.price.currency !== "CNY"),
+  );
+  const note = [
+    t(
+      "API 价格：插件不联网，价格与汇率在打包时抓取并内置，非实时数据，仅供参考。未收录价格不计入合计，缓存价未公开时按输入价折算。",
+      "API cost: the plugin is offline; prices and FX rates are captured and bundled at packaging time, not real-time, for reference only. Models without a listed price are excluded from totals; unpublished cache prices fall back to the input price.",
+    ),
+    hasForeignPricing ? exchangeRateNote(meta) : "",
+    hasPeakPricing ? peakPricingNote() : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    `<div class="session-cost-scroll">` +
+    `<table class="data-table session-cost-table"><thead><tr>${headers
+      .map((header) => `<th class="${header.num ? "num" : ""}">${escapeHtml(header.label)}</th>`)
+      .join("")}</tr></thead>` +
+    `<tbody>${rowsHtml.join("")}<tr class="total-row">${totalHtml}</tr></tbody></table></div>` +
+    `<div class="table-foot"><span>${escapeHtml(footLeft)}</span><span>${escapeHtml(footRight)}</span></div>` +
+    `<div class="session-cost-note">${escapeHtml(note)}</div>`
+  );
+}
+
+function toggleSessionCost(key) {
+  if (!key) return;
+  if (state.sessionCostExpanded.has(key)) state.sessionCostExpanded.delete(key);
+  else state.sessionCostExpanded.add(key);
+  renderSessionCostSection();
+}
+
+function renderSessionCostSection() {
+  if (!els.sessionCostBody) return;
+  const rows = filterRows(state.gran, currentPeriod(), (row) => row.t > 0, "all");
+  const sessions = buildSessionCostData(rows);
+  for (const key of [...state.sessionCostExpanded]) {
+    if (!sessions.some((session) => session.key === key)) state.sessionCostExpanded.delete(key);
+  }
+  if (state.sessionCostSession !== "all" && !sessions.some((session) => String(session.s) === state.sessionCostSession)) {
+    state.sessionCostSession = "all";
+  }
+  els.sessionCostSelect.innerHTML =
+    `<option value="all">${escapeHtml(t("全部会话", "All sessions"))}</option>` +
+    sessions
+      .map((session) => `<option value="${session.s}">${escapeHtml(session.title)}</option>`)
+      .join("");
+  els.sessionCostSelect.value = state.sessionCostSession;
+  fitSelectWidth(els.sessionCostSelect, 190, 420);
+  const visible =
+    state.sessionCostSession === "all"
+      ? sessions
+      : sessions.filter((session) => String(session.s) === state.sessionCostSession);
+  const totals = computeSessionCostTotals(visible);
+  const modelCount = totals.pricedModels.size + totals.unpricedModels.size;
+  els.sessionCostTotal.textContent = fmtCny(totals.cost);
+  els.sessionCostCoverage.textContent =
+    modelCount > 0
+      ? t(
+          `已匹配 ${totals.pricedModels.size}/${modelCount} 个模型价格`,
+          `${totals.pricedModels.size}/${modelCount} model prices matched`,
+        )
+      : "";
+  if (!visible.length) {
+    els.sessionCostBody.innerHTML = emptyHTML("usage-empty");
+    return;
+  }
+  els.sessionCostBody.innerHTML = sessionCostTableHTML(
+    visible,
+    totals,
+    payload.pricing?.meta || {},
+    modelCount,
+  );
+}
+
 function renderAll() {
   if (!payload) return;
   lastLayoutWidth = window.innerWidth;
@@ -1399,6 +1823,7 @@ function renderAll() {
   } else {
     renderMonthlyView();
   }
+  renderSessionCostSection();
   hideChartTip();
 }
 
@@ -1836,6 +2261,22 @@ function bindEvents() {
     state.model = els.modelSelect.value || "all";
     renderAll();
   });
+  els.sessionCostSelect.addEventListener("change", () => {
+    state.sessionCostSession = els.sessionCostSelect.value || "all";
+    renderSessionCostSection();
+  });
+  els.sessionCostBody.addEventListener("click", (event) => {
+    const row = event.target?.closest?.("tr[data-session-cost-toggle]");
+    if (!row) return;
+    toggleSessionCost(row.dataset.sessionCostToggle);
+  });
+  els.sessionCostBody.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const row = event.target?.closest?.("tr[data-session-cost-toggle]");
+    if (!row) return;
+    event.preventDefault();
+    toggleSessionCost(row.dataset.sessionCostToggle);
+  });
   els.periodInput.addEventListener("click", openPeriodPicker);
   els.periodInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -1896,7 +2337,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.11.5" },
+    appInfo: { name: "qoder-token-usage", version: "0.12.1" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {

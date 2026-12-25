@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { buildModelPricing, isPeakTimestamp } from "../server/pricing.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "qoder-token-usage-smoke-"));
 const qoderHome = path.join(root, "qoder-home");
@@ -297,6 +298,43 @@ async function main() {
   assert(first.rows.filter((row) => row.t === 10000 || row.t === 600).every((row) => row.ca > 0 && row.u > 0 && row.o > 0), "transcript-matched turns must split tokens");
   assert(first.models.includes("DeepSeek-V4.1-Flash"), `resolved model name missing: ${first.models.join(", ")}`);
   assert(first.models.includes("Qwen3.8-Max"), `resolved model name missing: ${first.models.join(", ")}`);
+  assert(first.pricing?.meta?.arenaModels >= 100, "bundled Arena price catalog should be present");
+  assert(first.pricing?.meta?.exchangeRate?.rate > 0 && first.pricing.meta.exchangeRate.publishedAt, "BOC USD/CNY exchange rate missing");
+  assert(first.pricing?.meta?.peakPricing?.peakWindows?.length === 2, "peak pricing schedule missing");
+  assert(first.pricing?.meta?.cnyModels >= 40, "Chinese models should use native CNY pricing");
+  assert(
+    first.pricing?.byModel?.["DeepSeek-V4.1-Flash"]?.currency === "CNY" &&
+      first.pricing.byModel["DeepSeek-V4.1-Flash"].input === 1 &&
+      first.pricing.byModel["DeepSeek-V4.1-Flash"].cachedInput === 0.02 &&
+      first.pricing.byModel["DeepSeek-V4.1-Flash"].output === 4,
+    "DeepSeek CNY price lookup mismatch",
+  );
+  assert(
+    first.pricing?.byModel?.["DeepSeek-V4.1-Flash"]?.peak?.input === 2 &&
+      first.pricing.byModel["DeepSeek-V4.1-Flash"].peak.cachedInput === 0.04 &&
+      first.pricing.byModel["DeepSeek-V4.1-Flash"].peak.output === 8,
+    "DeepSeek CNY peak price lookup mismatch",
+  );
+  assert(
+    first.pricing?.byModel?.["Qwen3.8-Max"]?.currency === "CNY" &&
+      first.pricing.byModel["Qwen3.8-Max"].input === 12 &&
+      first.pricing.byModel["Qwen3.8-Max"].cachedInput === 1.5 &&
+      first.pricing.byModel["Qwen3.8-Max"].output === 36,
+    "Qwen3.8-Max CNY price lookup mismatch",
+  );
+  const mixedPricing = buildModelPricing(["Claude-Sonnet-4.6", "GLM5.4", "MiniMax-M4", "MiMo-V2.6-Pro"]);
+  assert(mixedPricing.byModel["Claude-Sonnet-4.6"]?.currency === "USD" && mixedPricing.byModel["Claude-Sonnet-4.6"].input === 3, "foreign model should keep USD pricing");
+  assert(mixedPricing.byModel["GLM5.4"]?.currency === "CNY" && mixedPricing.byModel["GLM5.4"].input === 8 && mixedPricing.byModel["GLM5.4"].output === 28, "GLM5.4 CNY price mismatch");
+  assert(mixedPricing.byModel["MiniMax-M4"]?.currency === "CNY" && mixedPricing.byModel["MiniMax-M4"].input === 5 && mixedPricing.byModel["MiniMax-M4"].output === 20, "MiniMax-M4 CNY price mismatch");
+  assert(mixedPricing.byModel["MiMo-V2.6-Pro"]?.currency === "CNY" && mixedPricing.byModel["MiMo-V2.6-Pro"].input === 3 && mixedPricing.byModel["MiMo-V2.6-Pro"].output === 6, "MiMo CNY price mismatch");
+  assert(first.pricing?.missing?.length === 0, `all used models should resolve pricing: ${first.pricing?.missing?.join(", ")}`);
+  assert(first.rows.every((row) => Number.isFinite(row.lt) && Number.isFinite(row.pca) && Number.isFinite(row.pu) && Number.isFinite(row.po)), "rows must carry last-used and peak token fields");
+  assert(isPeakTimestamp("2026-12-01T02:00:00Z") === true, "Tuesday 10:00 Beijing should be peak");
+  assert(isPeakTimestamp("2026-12-01T04:00:00Z") === false, "Tuesday 12:00 Beijing lunch break should be off-peak");
+  assert(isPeakTimestamp("2026-12-01T10:00:00Z") === false, "Tuesday 18:00 Beijing boundary should be off-peak");
+  assert(isPeakTimestamp("2026-12-05T02:00:00Z") === false, "Saturday should be off-peak");
+  assert(isPeakTimestamp("2026-10-01T02:00:00Z") === false, "Chinese statutory holiday should be off-peak");
+  assert(isPeakTimestamp("2026-09-20T02:00:00Z") === false, "adjusted Sunday workday should still be off-peak");
   assert(first.sessions.some((session) => session.title === "历史会话"), "in-window deleted historical session should be kept");
   assert(!first.sessions.some((session) => session.title === "旧会话"), "expired historical session must be excluded");
   assert(first.retention.months === 24 && first.retention.cutoffMonth === "2025-01", "retention window mismatch");
@@ -369,7 +407,7 @@ async function main() {
           capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
         },
       });
-      assert(init.result.serverInfo.version === "0.11.5", "server version mismatch");
+      assert(init.result.serverInfo.version === "0.12.1", "server version mismatch");
       const listed = await ui.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       assert(listed.result.tools.length === 4, "MCP Apps host should see all 4 tools");
       assert(listed.result.tools.every((tool) => tool.name !== "open_token_usage" || tool.icons?.[0]?.src?.startsWith("data:image/png;base64,")), "entrypoint icon missing");
@@ -402,6 +440,14 @@ async function main() {
           content.text.includes("buildYearDaySeries") &&
           content.text.includes("requests-mode-tabs") &&
           content.text.includes("requests-model-select") &&
+          content.text.includes("会话模型用量与 API 价格") &&
+          content.text.includes("session-cost-body") &&
+          content.text.includes("session-cost-select") &&
+          content.text.includes("renderSessionCostSection") &&
+          content.text.includes("估算 API 价格（人民币）") &&
+          content.text.includes("总 Token") &&
+          content.text.includes("data-session-cost-toggle") &&
+          content.text.includes("sessionCostExpanded") &&
           content.text.includes("period-input") &&
           !content.text.includes("period-native") &&
           content.text.includes("fmtCompactTokens") &&

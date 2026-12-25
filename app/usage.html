@@ -250,6 +250,41 @@
   .chart-tip .tip-val { flex: none; margin-left: auto; padding-left: 18px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .usage-empty { min-height: 220px; }
 
+  .session-cost-panel { min-height: 320px; padding: 18px 20px 16px; display: flex; flex-direction: column; }
+  .session-cost-panel .panel-summary { flex-wrap: wrap; white-space: normal; }
+  #session-cost-select { min-width: 190px; max-width: 100%; }
+  .session-cost-scroll { width: 100%; max-height: 540px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--faint) var(--line-soft); }
+  .session-cost-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+  .session-cost-scroll::-webkit-scrollbar-track { background: var(--line-soft); border-radius: 5px; }
+  .session-cost-scroll::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 5px; border: 2px solid var(--line-soft); }
+  .session-cost-scroll::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+  .session-cost-table th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+  .session-cost-table td.session-cell { vertical-align: top; border-bottom: 1px solid var(--line); }
+  .session-cost-table td.session-cell .cell-main { max-width: 260px; }
+  .session-cost-table td.session-cell .cell-sub { max-width: 260px; }
+  .session-cost-table td.model-cell .cell-sub { max-width: 390px; }
+  .session-cost-table .cost-value { font-weight: 600; color: var(--title); }
+  .session-cost-table .cost-missing { color: var(--faint); }
+  .session-cost-title { display: flex; align-items: flex-start; gap: 5px; }
+  .session-cost-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-cost-caret-wrap { display: inline-flex; align-items: center; width: 14px; flex: none; color: var(--muted); padding-top: 2px; }
+  .session-cost-caret { transition: transform 0.12s ease; }
+  .session-cost-row.expandable { cursor: pointer; }
+  .session-cost-row.expandable:hover { background: var(--row-hover); }
+  .session-cost-row.expandable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .session-cost-row.expanded .session-cost-caret { transform: rotate(90deg); }
+  .session-cost-row.expanded { background: var(--row-hover); }
+  .session-cost-detail-row td { padding: 0 12px 12px 26px; border-bottom: 1px solid var(--line); background: transparent; }
+  .session-cost-detail { padding: 10px 12px 4px; border-radius: 4px; background: var(--card); }
+  .session-cost-detail-label { margin-bottom: 2px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .session-cost-subtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .session-cost-subtable th { padding: 8px 10px; text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); white-space: nowrap; background: transparent; }
+  .session-cost-subtable td { padding: 9px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  .session-cost-subtable th.num, .session-cost-subtable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .session-cost-subtable tbody tr:last-child td { border-bottom: 0; }
+  .session-cost-subtable tbody tr:hover { background: var(--row-hover); }
+  .session-cost-note { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+
   .chart-tip { position: fixed; z-index: 50; pointer-events: none; padding: 8px 12px; border-radius: 4px; background: var(--tooltip-bg); color: var(--tooltip-fg); font-size: 12px; line-height: 1.6; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); width: max-content; min-width: 180px; max-width: min(440px, calc(100vw - 16px)); white-space: normal; overflow-wrap: anywhere; }
   .chart-tip b { font-weight: 600; }
 
@@ -523,6 +558,28 @@
       </div>
     </section>
   </main>
+
+  <section class="block" id="session-cost-section">
+    <div class="block-title"><span class="bar-mark"></span><span id="session-cost-title">会话模型用量与 API 价格</span></div>
+    <div class="panel session-cost-panel">
+      <div class="panel-head">
+        <div class="panel-summary">
+          <span id="session-cost-summary-label">估算 API 价格（人民币）</span>
+          <span class="divider">|</span>
+          <strong id="session-cost-total">$0.00</strong>
+          <span class="divider">|</span>
+          <span id="session-cost-coverage"></span>
+        </div>
+        <div class="usage-controls">
+          <div class="select-wrap" id="session-cost-select-wrap">
+            <select id="session-cost-select" aria-label="选择会话"></select>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+        </div>
+      </div>
+      <div class="panel-body" id="session-cost-body"></div>
+    </div>
+  </section>
 
   <div class="chart-tip" id="chart-tip" hidden></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -29,13 +29,14 @@
 - **Usage overview** — total / model / session / project rankings, all token-based (no Credits columns). Model / session / project rankings use a three-column layout aligned with the header blocks, fill the middle gap with bars, scroll vertically inside the card, and show total tokens, cached input tokens and input cache hit rate on hover.
 - **Token usage chart** — `Token 总消耗` (stacked model bars + smooth total line) and `单模型 Token 消耗` (model dropdown + smooth line/area). Data is always daily: each day of the month in month mode, every day of the year (365/366 points) in year mode. The chart footer only shows the period; the former footer notes have been removed.
 - **Request count chart** — same layout and the same total / single-model switch and dropdown, also always daily. Its footer also only shows the period.
+- **Session model usage & API cost card** — at the very bottom of the page, all costs in CNY with two decimals, grouped by session with a session dropdown: shows the most recently used model by default (click a multi-model session to expand the other models below), input tokens, cached input tokens, cache hit rate, output tokens, total tokens and estimated API cost. Chinese models use official mainland-China CNY list prices directly; only foreign models use international USD list prices converted with the latest Bank of China USD spot selling rate. DeepSeek peak/off-peak pricing is applied per request timestamp; limited-free promotions are excluded.
 - **Independent model filters** — the toolbar model filter only applies to Usage Overview and Monthly Usage. The Token Usage and Request Count panels always compute from all models and are controlled only by their own single-model dropdowns; the three filters never affect each other.
 - **Monthly usage** — monthly Token chart/table; Credits never appear in trends, rankings or exports.
 - **Rolling 24-month storage** — plugin-owned aggregate store keeps the current calendar month plus the previous 23 months and prunes expired buckets on every real refresh.
 - **Chinese / English UI** — follows the Qoder interface language (or `QODER_TOKEN_USAGE_LANG=en`); English layout adapts card, toolbar, tab and bar-value widths. Chart tooltips hide zero-value models and tiny bars keep a visible minimum height.
 - **Cross-platform** — Windows verified; macOS / Linux are theoretical adaptations (not tested on real devices) with automatic Qoder data-directory discovery and a platform adapter hook. Marketplace assets: `docs/FEATURES.md`, `docs/TESTING.md`, `docs/marketplace-icon.png` (512×512, < 100KB).
 
-Only two counters are displayed: **model tokens** and **Qoder Credits**. Credits appear solely in the top cumulative card as actual Qoder deductions; nothing is converted to money.
+The dashboard primarily displays **model tokens** and **Qoder Credits**. Credits appear solely in the top cumulative card as actual Qoder deductions; usage overview, token charts, monthly usage, lists and exports remain token-based. The bottom **Session Model Usage & API Cost** card additionally estimates API cost in CNY (two decimals) from official list prices — mainland-China CNY prices for Chinese models, international USD prices converted with the latest BOC rate for foreign models — for reference only; it is not an actual Qoder bill.
 
 ## Refresh Logic
 
@@ -66,6 +67,17 @@ Read-only local sources:
 | Input cache hit rate | cached ÷ (cached + uncached); `0.00%` when there is no input. |
 | External capability calls | Core built-in allowlist exclusion; matched turns use transcript `tool_use`, DB-only turns use `payload_json` tool parts. |
 | Audio / plugin services | Not exposed locally; removed from the dashboard. |
+| API cost (bottom session card) | Aggregates tokens per session × model within the selected period and computes `uncached input × input rate + cached input × cached input rate + output × output rate` divided by 1,000,000. Chinese models use official mainland-China CNY list prices directly (`currency: "CNY"`, no FX conversion); only foreign models use international USD list prices multiplied by the latest Bank of China USD spot selling rate from the bundled snapshot. Results are shown in CNY with two decimals. The bundled `server/model-prices.json` holds 113 Arena models, 111 priced (43 Chinese models in native CNY, 68 foreign models in USD; free / limited-free zero-price promotions excluded). When a cache rate is unpublished, cached input is billed at the input rate; models without a listed price are excluded from the total. DeepSeek V4 models use official peak/off-peak pricing: peak hours are Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time (excluding Chinese statutory holidays), peak rates are 2× off-peak, and weekends/holidays are off-peak; each local usage record is bucketed by its timestamp. Multi-model sessions default to the most recently used model and expand the other models on click. Estimate only, not an actual bill. |
+
+### Bundled Price Snapshot
+
+`server/model-prices.json` ships inside the plugin and is read offline at runtime: 113 Arena models, 111 priced (43 Chinese models in native CNY and 68 foreign models in USD), the latest BOC USD spot selling rate and its quote time, the DeepSeek peak/off-peak schedule and the 2025–2026 Chinese statutory holiday calendar. Refresh it manually when prices, FX rates or holidays change:
+
+```bash
+node scripts/update-model-prices.mjs
+```
+
+The script fetches the Arena model inventory mirror, the models.dev official provider catalog and the Bank of China FX rate page, then rewrites the snapshot; the plugin makes no network requests at runtime.
 
 ## Storage & 24-Month Rolling Retention
 
@@ -122,7 +134,7 @@ GitHub Actions runs `check` + `smoke` on push/PR (`ci.yml`), and publishes a Git
 
 ## Privacy & Network
 
-- Fully offline: no CDN, remote fonts, scripts or cloud calls.
+- Fully offline at runtime: no CDN, remote fonts, scripts or cloud calls. The model price snapshot is generated at development time by `scripts/update-model-prices.mjs` and bundled; the running plugin only reads the local snapshot.
 - Qoder transcripts and `main.sqlite` are opened read-only.
 - Only `~/.qoder-cn/token-usage/` is written; caches store counts, timestamps, model/session identifiers and external tool counts — no prompt text.
 - Exported CSV is generated only on click and shown in a dialog for copy/download.

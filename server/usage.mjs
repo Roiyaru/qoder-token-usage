@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { buildModelPricing, isPeakTimestamp } from "./pricing.mjs";
 
 const CACHE_VERSION = 2;
 const STORE_VERSION = 1;
@@ -327,6 +328,10 @@ function normalizeBucket(raw) {
     output,
     estimated: Math.round(count(raw.estimated)),
     externalCalls: Math.round(count(raw.externalCalls)),
+    peakCached: Math.round(count(raw.peakCached)),
+    peakUncached: Math.round(count(raw.peakUncached)),
+    peakOutput: Math.round(count(raw.peakOutput)),
+    lastTs: Math.max(0, Number(raw.lastTs) || 0),
   };
 }
 
@@ -1488,6 +1493,10 @@ async function buildOverview(options = {}) {
       output: 0,
       estimated: 0,
       externalCalls: 0,
+      peakCached: 0,
+      peakUncached: 0,
+      peakOutput: 0,
+      lastTs: 0,
     };
     bucket.turns += 1;
     bucket.requests += record.requests;
@@ -1496,8 +1505,15 @@ async function buildOverview(options = {}) {
     bucket.inputCached += record.cached;
     bucket.inputUncached += record.uncached;
     bucket.output += record.output;
+    if (isPeakTimestamp(record.ts)) {
+      bucket.peakCached += record.cached;
+      bucket.peakUncached += record.uncached;
+      bucket.peakOutput += record.output;
+    }
     bucket.estimated += record.estimated ? 1 : 0;
     bucket.externalCalls += record.externalCalls || 0;
+    const recordTs = record.ts ? Date.parse(record.ts) : 0;
+    if (Number.isFinite(recordTs) && recordTs > bucket.lastTs) bucket.lastTs = recordTs;
     bucket.sessionTitle = record.sessionTitle || bucket.sessionTitle;
     bucket.project = record.project || bucket.project;
     bucket.projectPath = record.projectPath || bucket.projectPath;
@@ -1612,6 +1628,10 @@ async function buildOverview(options = {}) {
       o: bucket.output,
       e: bucket.estimated,
       x: bucket.externalCalls,
+      pca: bucket.peakCached,
+      pu: bucket.peakUncached,
+      po: bucket.peakOutput,
+      lt: bucket.lastTs || 0,
     });
   }
   rows.sort((a, b) => a.d.localeCompare(b.d) || a.s - b.s || a.m - b.m);
@@ -1630,6 +1650,7 @@ async function buildOverview(options = {}) {
     model: item.modelDisplay,
   }));
   const fromMonth = storeBuckets.length ? storeBuckets[0].d.slice(0, 7) : cutoffMonth;
+  const pricing = buildModelPricing(models);
 
   const overview = {
     schemaVersion: 1,
@@ -1686,6 +1707,7 @@ async function buildOverview(options = {}) {
     models,
     sessions: cleanSessions,
     projects,
+    pricing,
     rows,
     months,
     years,

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getUsageOverview } from "../server/usage.mjs";
+import { buildModelPricing } from "../server/pricing.mjs";
 
 function allocate(total, weights) {
   const sumW = weights.reduce((a, b) => a + b, 0) || 1;
@@ -68,6 +69,7 @@ export function buildDemoData() {
         u: uncached[idx],
         o: output[idx],
         e: 1,
+        lt: Date.parse(`${days[d]}T10:00:00Z`),
       });
       idx += 1;
     }
@@ -112,6 +114,7 @@ export function buildDemoData() {
     models,
     sessions,
     projects,
+    pricing: buildModelPricing(models),
     rows,
     months: ["2026-12"],
     years: ["2026"],

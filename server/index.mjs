@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getUsageOverview, detectInterfaceLanguage } from "./usage.mjs";
 
 const RESOURCE_URI = "ui://qoder-token-usage/usage.html";
-const SERVER_INFO = { name: "qoder-token-usage", version: "0.11.5" };
+const SERVER_INFO = { name: "qoder-token-usage", version: "0.12.1" };
 
 let assetsPromise = null;
 function buildPageHtml(html, script, lang = "zh") {
@@ -59,8 +59,8 @@ function buildTools() {
       name: "open_token_usage",
       title: tr("Token 用量", "Token Usage"),
       description: tr(
-        "查看 Qoder 本机模型 Token 用量与外部能力调用统计，并在独立视图中打开用量面板（顶部总览、Token 消耗概览、Token 用量趋势图与月度用量）。消耗概览全部按本地 Token 记录，不换算成货币。本地只读统计，不联网。",
-        "Show local Qoder model token usage and external capability calls, and open the usage dashboard in an independent view (summary cards, token consumption overview, token usage trend chart and monthly usage). The consumption overview is token-based with no currency conversion. Local read-only stats, no network.",
+        "查看 Qoder 本机模型 Token 用量与外部能力调用统计，并在独立视图中打开用量面板（顶部总览、Token 消耗概览、Token 用量趋势图、请求次数、月度用量，以及底部按会话展示模型 Token 与 API 价格估算）。消耗概览按本地 Token 记录；API 价格按人民币估算（保留两位小数）：中国模型直接使用国内官网人民币标价，仅国外模型使用国际官网美元标价并按最近一次中国银行汇率离线折算，DeepSeek 模型按峰谷时段分段计价，不含限免类模型。本地只读统计，不联网。",
+        "Show local Qoder model token usage and external capability calls, and open the usage dashboard in an independent view (summary cards, token consumption overview, token usage trend chart, request counts, monthly usage, and a bottom session card showing model tokens with estimated API cost). The overview is token-based; API cost is estimated in CNY to two decimals: Chinese models use official mainland-China CNY list prices directly, while only foreign models use international USD prices converted offline with the latest Bank of China exchange rate; DeepSeek peak/off-peak billing is applied and limited-free promotions are excluded. Local read-only stats, no network.",
       ),
       inputSchema: emptySchema,
       annotations: { readOnlyHint: true },
@@ -71,8 +71,8 @@ function buildTools() {
       name: "open_token_usage_global",
       title: tr("用量统计", "Usage Stats"),
       description: tr(
-        "在独立视图打开 Qoder 模型用量统计：顶部累计消耗（Credits 消耗与 Token 消耗）、Token 消耗概览、外部能力调用次数、Token 用量趋势图与月度用量。全部数据来自本机只读统计，不联网。",
-        "Open the Qoder model usage dashboard in an independent view: cumulative Credits and token consumption, token consumption overview, external capability calls, token usage trend chart and monthly usage. Local read-only stats, no network.",
+        "在独立视图打开 Qoder 模型用量统计：顶部累计消耗（Credits 消耗与 Token 消耗）、Token 消耗概览、外部能力调用次数、Token 用量趋势图、请求次数、月度用量与底部按会话查看模型 Token 用量及 API 价格估算（人民币，保留两位小数；含总 Token 列；中国模型用国内官网人民币价，国外模型用国际官网美元价按最近一次中国银行汇率折算；DeepSeek 峰谷计价；多模型会话可点击展开其他模型）。用量数据来自本机只读统计，API 价格使用插件内置价格表离线估算，不含限免类模型，不联网。",
+        "Open the Qoder model usage dashboard in an independent view: cumulative Credits and token consumption, token consumption overview, external capability calls, token usage trend chart, request counts, monthly usage and a bottom per-session card for model tokens with estimated API cost (CNY, two decimals; includes total-token column; Chinese models use mainland-China CNY list prices, foreign models use international USD prices converted with the latest Bank of China rate; DeepSeek peak/off-peak pricing; multi-model sessions expand on click). Usage data is read locally; API cost is estimated offline from the bundled price list, excluding limited-free promotions, no network.",
       ),
       inputSchema: emptySchema,
       annotations: { readOnlyHint: true },
