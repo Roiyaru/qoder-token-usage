@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildModelPricing, isPeakTimestamp } from "./pricing.mjs";
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const STORE_VERSION = 1;
 const RETENTION_MONTHS = 24;
 const CJK_RE = /[\u2e80-\u2eff\u3000-\u303f\u3040-\u30ff\u31c0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/;
@@ -528,6 +528,9 @@ function parseTranscriptText(text, fileMeta) {
       inputEst: 0,
       outputEst: 0,
       cachedEst: 0,
+      peakInputEst: 0,
+      peakOutputEst: 0,
+      peakCachedEst: 0,
       steps: 0,
       credits: 0,
       externalCalls: 0,
@@ -550,12 +553,17 @@ function parseTranscriptText(text, fileMeta) {
       turn = current.turnId ? [...session.turns].reverse().find((item) => item.turnId === current.turnId) : null;
       if (!turn) turn = createTurn(current.turnId, current.ts, current.model, true);
     }
-    const output = current.hasUsage ? current.realOut : current.outEst;
-    const input = current.hasUsage ? current.realIn : current.inputEst;
-    const cached = current.hasUsage ? current.realCacheRead : Math.max(0, current.inputEst - current.newEst);
+    const output = Math.max(0, current.hasUsage ? current.realOut : current.outEst);
+    const input = Math.max(0, current.hasUsage ? current.realIn : current.inputEst);
+    const cached = clamp(current.hasUsage ? current.realCacheRead : Math.max(0, current.inputEst - current.newEst), 0, input);
     turn.inputEst += input;
     turn.outputEst += output;
     turn.cachedEst += cached;
+    if (isPeakTimestamp(current.ts)) {
+      turn.peakInputEst += input;
+      turn.peakOutputEst += output;
+      turn.peakCachedEst += cached;
+    }
     turn.steps += 1;
     turn.externalCalls += current.externalCalls || 0;
     if (current.ts) {
@@ -1192,6 +1200,30 @@ function sessionScale({ dbRows, trTurns, match, transcript, session, prefs, cata
   return 1;
 }
 
+function splitTurnPeak(turn, cached, uncached, output) {
+  const safeCached = Math.max(0, Number(cached) || 0);
+  const safeUncached = Math.max(0, Number(uncached) || 0);
+  const safeOutput = Math.max(0, Number(output) || 0);
+  const rawInput = Math.max(0, Number(turn?.inputEst) || 0);
+  const rawCached = clamp(Number(turn?.cachedEst) || 0, 0, rawInput);
+  const rawUncached = Math.max(0, rawInput - rawCached);
+  const rawOutput = Math.max(0, Number(turn?.outputEst) || 0);
+  const peakInput = clamp(Number(turn?.peakInputEst) || 0, 0, rawInput);
+  const peakCachedRaw = clamp(Number(turn?.peakCachedEst) || 0, 0, Math.min(rawCached, peakInput));
+  const peakUncachedRaw = Math.max(0, Math.min(rawUncached, peakInput - peakCachedRaw));
+  const peakOutputRaw = clamp(Number(turn?.peakOutputEst) || 0, 0, rawOutput);
+  const inputRatio = rawInput > 0 ? peakInput / rawInput : 0;
+  const cachedRatio = rawCached > 0 ? peakCachedRaw / rawCached : inputRatio;
+  const uncachedRatio = rawUncached > 0 ? peakUncachedRaw / rawUncached : inputRatio;
+  const outputRatio = rawOutput > 0 ? peakOutputRaw / rawOutput : 0;
+  return {
+    peakCached: Math.min(safeCached, Math.round(safeCached * cachedRatio)),
+    peakUncached: Math.min(safeUncached, Math.round(safeUncached * uncachedRatio)),
+    peakOutput: Math.min(safeOutput, Math.round(safeOutput * outputRatio)),
+    peakTracked: true,
+  };
+}
+
 const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1304,6 +1336,8 @@ async function buildOverview(options = {}) {
         const input = Math.max(0, total - output);
         const cacheHit = tr.inputEst > 0 ? clamp(tr.cachedEst / tr.inputEst, 0, 0.999) : 0;
         const cached = Math.round(input * cacheHit);
+        const uncached = input - cached;
+        const peak = splitTurnPeak(tr, cached, uncached, output);
         pushRecord({
           ts,
           day,
@@ -1312,8 +1346,12 @@ async function buildOverview(options = {}) {
           total,
           input,
           cached,
-          uncached: input - cached,
+          uncached,
           output,
+          peakCached: peak.peakCached,
+          peakUncached: peak.peakUncached,
+          peakOutput: peak.peakOutput,
+          peakTracked: true,
           requests: Math.max(1, tr.steps || 1),
           externalCalls: tr.externalCalls || 0,
           totalReal: hasRealTotal || tr.hasRecordedUsage,
@@ -1413,6 +1451,8 @@ async function buildOverview(options = {}) {
       const input = Math.max(0, total - output);
       const cacheHit = tr.inputEst > 0 ? clamp(tr.cachedEst / tr.inputEst, 0, 0.999) : 0;
       const cached = Math.round(input * cacheHit);
+      const uncached = input - cached;
+      const peak = splitTurnPeak(tr, cached, uncached, output);
       const ts = tr.lastTs || tr.firstTs || toIso(session.updatedAt) || null;
       pushRecord({
         ts,
@@ -1422,8 +1462,12 @@ async function buildOverview(options = {}) {
         total,
         input,
         cached,
-        uncached: input - cached,
+        uncached,
         output,
+        peakCached: peak.peakCached,
+        peakUncached: peak.peakUncached,
+        peakOutput: peak.peakOutput,
+        peakTracked: true,
         requests: Math.max(1, tr.steps || 1),
         externalCalls: tr.externalCalls || 0,
         totalReal: tr.hasRecordedUsage,
@@ -1505,7 +1549,11 @@ async function buildOverview(options = {}) {
     bucket.inputCached += record.cached;
     bucket.inputUncached += record.uncached;
     bucket.output += record.output;
-    if (isPeakTimestamp(record.ts)) {
+    if (record.peakTracked) {
+      bucket.peakCached += Math.min(record.cached, Math.max(0, record.peakCached || 0));
+      bucket.peakUncached += Math.min(record.uncached, Math.max(0, record.peakUncached || 0));
+      bucket.peakOutput += Math.min(record.output, Math.max(0, record.peakOutput || 0));
+    } else if (isPeakTimestamp(record.ts)) {
       bucket.peakCached += record.cached;
       bucket.peakUncached += record.uncached;
       bucket.peakOutput += record.output;

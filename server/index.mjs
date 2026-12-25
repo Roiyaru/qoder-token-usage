@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getUsageOverview, detectInterfaceLanguage } from "./usage.mjs";
 
 const RESOURCE_URI = "ui://qoder-token-usage/usage.html";
-const SERVER_INFO = { name: "qoder-token-usage", version: "0.12.1" };
+const SERVER_INFO = { name: "qoder-token-usage", version: "0.12.2" };
 
 let assetsPromise = null;
 function buildPageHtml(html, script, lang = "zh") {

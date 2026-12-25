@@ -40,7 +40,7 @@ function writeFiles() {
       type: "assistant",
       uuid: "a1",
       parentUuid: "u1",
-      timestamp: "2026-12-01T10:00:01.000Z",
+      timestamp: "2026-12-01T02:00:01.000Z",
       message: {
         role: "assistant",
         model: "byok:cfg-1",
@@ -329,6 +329,11 @@ async function main() {
   assert(mixedPricing.byModel["MiMo-V2.6-Pro"]?.currency === "CNY" && mixedPricing.byModel["MiMo-V2.6-Pro"].input === 3 && mixedPricing.byModel["MiMo-V2.6-Pro"].output === 6, "MiMo CNY price mismatch");
   assert(first.pricing?.missing?.length === 0, `all used models should resolve pricing: ${first.pricing?.missing?.join(", ")}`);
   assert(first.rows.every((row) => Number.isFinite(row.lt) && Number.isFinite(row.pca) && Number.isFinite(row.pu) && Number.isFinite(row.po)), "rows must carry last-used and peak token fields");
+  const mixedPeakRow = first.rows.find((row) => row.d === "2026-12-01");
+  assert(
+    mixedPeakRow && mixedPeakRow.pu > 0 && mixedPeakRow.pu < mixedPeakRow.u && mixedPeakRow.po > 0 && mixedPeakRow.po < mixedPeakRow.o,
+    `turn with mixed peak/off-peak request timestamps must split tokens proportionally: ${JSON.stringify(mixedPeakRow)}`,
+  );
   assert(isPeakTimestamp("2026-12-01T02:00:00Z") === true, "Tuesday 10:00 Beijing should be peak");
   assert(isPeakTimestamp("2026-12-01T04:00:00Z") === false, "Tuesday 12:00 Beijing lunch break should be off-peak");
   assert(isPeakTimestamp("2026-12-01T10:00:00Z") === false, "Tuesday 18:00 Beijing boundary should be off-peak");
@@ -407,7 +412,7 @@ async function main() {
           capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
         },
       });
-      assert(init.result.serverInfo.version === "0.12.1", "server version mismatch");
+      assert(init.result.serverInfo.version === "0.12.2", "server version mismatch");
       const listed = await ui.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       assert(listed.result.tools.length === 4, "MCP Apps host should see all 4 tools");
       assert(listed.result.tools.every((tool) => tool.name !== "open_token_usage" || tool.icons?.[0]?.src?.startsWith("data:image/png;base64,")), "entrypoint icon missing");

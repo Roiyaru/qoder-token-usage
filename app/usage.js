@@ -2337,7 +2337,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.12.1" },
+    appInfo: { name: "qoder-token-usage", version: "0.12.2" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {
