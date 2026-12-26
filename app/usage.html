@@ -209,6 +209,11 @@
   .hbar-fill { height: 100%; min-width: 2px; border-radius: 3px; background: var(--accent); }
   .hbar-val { text-align: center; color: var(--fg); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 104px; }
   .hbar-note { margin-top: 8px; color: var(--muted); font-size: 12px; }
+  .hbar-team { position: relative; margin: 2px 0 6px; padding-left: 14px; display: flex; flex-direction: column; gap: 2px; }
+  .hbar-team::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 3px; border-radius: 999px; background: var(--accent); }
+  .hbar-team-row .hbar-val { font-weight: 600; color: var(--title); }
+  .hbar-team-row .team-title { font-size: 12.5px; }
+  .hbar-team-member .hbar-label { padding-left: 10px; }
 
   .table-wrap { width: 100%; overflow-x: auto; }
   .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -217,6 +222,13 @@
   .data-table th.num, .data-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .data-table tbody tr:hover { background: var(--row-hover); }
   .data-table tr.total-row td { font-weight: 600; color: var(--title); border-bottom: 0; border-top: 1px solid var(--line); background: transparent; }
+  .team-title { color: var(--accent); font-weight: 600; font-size: 12px; letter-spacing: .2px; }
+  .cell-main.team-title { color: var(--accent); font-weight: 600; font-size: 13px; }
+  .data-table tr.team-head-row > td { font-weight: 600; color: var(--title); }
+  .data-table tr.team-head-row > td .cell-sub { font-weight: 400; color: var(--muted); }
+  .data-table tr.team-head-row > td:first-child,
+  .data-table tr.team-member-row > td:first-child { border-left: 3px solid var(--accent); }
+  .data-table tr.team-member-row > td:first-child { padding-left: 26px; }
   .cell-main { display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--fg); font-weight: 500; }
   .cell-sub { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cell-token-bar { display: inline-block; vertical-align: middle; width: 54px; height: 4px; border-radius: 2px; background: var(--bar-track); margin-left: 8px; overflow: hidden; }
@@ -262,6 +274,10 @@
   .session-cost-table td.session-cell { vertical-align: top; border-bottom: 1px solid var(--line); }
   .session-cost-table td.session-cell .cell-main { max-width: 260px; }
   .session-cost-table td.session-cell .cell-sub { max-width: 260px; }
+  .session-cost-table tr.team-head-row > td.session-cell { padding-left: 14px; }
+  .session-cost-table tr.team-member-row td.session-cell .cell-sub { max-width: 300px; }
+  .session-cost-table tr.team-head-row td.team-models-cell { font-weight: 400; color: var(--fg); font-size: 12.5px; }
+  .session-cost-table .team-models { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .session-cost-table td.model-cell .cell-sub { max-width: 390px; }
   .session-cost-table .cost-value { font-weight: 600; color: var(--title); }
   .session-cost-table .cost-missing { color: var(--faint); }

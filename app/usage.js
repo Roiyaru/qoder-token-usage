@@ -502,6 +502,7 @@ function groupRows(rows, kind) {
     let key;
     let label;
     let sub = "";
+    let team = null;
     if (kind === "model") {
       key = row.m;
       label = payload.models[row.m] || t("未知模型", "Unknown model");
@@ -510,13 +511,14 @@ function groupRows(rows, kind) {
       key = row.s;
       label = session.title || t(`会话 ${String(session.id || "").slice(0, 8)}`, `Session ${String(session.id || "").slice(0, 8)}`);
       sub = session.project || "";
+      team = teamInfoOf(session);
     } else {
       key = row.p;
       label = payload.projects[row.p] || t("本地项目", "Local project");
     }
     let item = map.get(key);
     if (!item) {
-      item = { key, label, sub, agg: emptyAgg(), sessions: new Set(), models: new Set() };
+      item = { key, label, sub, team, modelText: "", teamMemberLabel: "", agg: emptyAgg(), sessions: new Set(), models: new Set() };
       map.set(key, item);
     }
     addRow(item.agg, row);
@@ -527,11 +529,92 @@ function groupRows(rows, kind) {
   for (const item of list) {
     const modelNames = [...item.models].map((idx) => payload.models[idx] || t("未知模型", "Unknown model"));
     if (kind === "model") item.sub = t(`${item.sessions.size} 个会话 · ${fmtInt(item.agg.turns)} 轮`, `${item.sessions.size} session${item.sessions.size === 1 ? "" : "s"} · ${fmtInt(item.agg.turns)} turns`);
-    else if (kind === "session") item.sub = `${item.sub}${item.sub ? " · " : ""}${modelNames.join(" / ")}`;
-    else item.sub = t(`${item.sessions.size} 个会话 · ${modelNames.length} 个模型`, `${item.sessions.size} session${item.sessions.size === 1 ? "" : "s"} · ${modelNames.length} model${modelNames.length === 1 ? "" : "s"}`);
+    else if (kind === "session") {
+      item.modelText = modelNames.join(" / ");
+      item.teamMemberLabel = teamMemberText(item.team);
+      item.sub = `${item.sub}${item.sub ? " · " : ""}${item.modelText}`;
+    } else item.sub = t(`${item.sessions.size} 个会话 · ${modelNames.length} 个模型`, `${item.sessions.size} session${item.sessions.size === 1 ? "" : "s"} · ${modelNames.length} model${modelNames.length === 1 ? "" : "s"}`);
   }
   list.sort((a, b) => b.agg.tokens - a.agg.tokens || b.agg.requests - a.agg.requests || a.label.localeCompare(b.label));
   return list;
+}
+
+function teamInfoOf(session) {
+  if (!session || typeof session !== "object") return null;
+  const teamId = typeof session.teamId === "string" ? session.teamId.trim() : "";
+  if (!teamId) return null;
+  const clean = (value) => (typeof value === "string" ? value.trim() : "");
+  const teamRole = session.teamRole === "leader" ? "leader" : session.teamRole === "member" ? "member" : null;
+  const memberRole = session.teamMemberRole === "leader" || session.teamMemberRole === "member" ? session.teamMemberRole : teamRole;
+  return {
+    teamId,
+    teamRole,
+    teamName: clean(session.teamName),
+    teamMemberName: clean(session.teamMemberName),
+    teamMemberRole: memberRole,
+  };
+}
+
+function teamTitleText() {
+  return t("多模型协作会话", "Multi-model collaboration session");
+}
+
+function teamCountText(count) {
+  return t(`${count} 个会话`, `${count} ${count === 1 ? "session" : "sessions"}`);
+}
+
+function teamMetaText(teamName, count) {
+  return [teamName || "", teamCountText(count)].filter(Boolean).join(" · ");
+}
+
+function teamMemberText(team) {
+  if (!team) return "";
+  const name = team.teamMemberName || "";
+  if (team.teamRole === "leader") return name ? t(`主会话 · ${name}`, `Leader · ${name}`) : t("主会话", "Leader");
+  if (name) return name;
+  return team.teamMemberRole === "member" ? t("成员", "Member") : "";
+}
+
+function usageMemberSub(item) {
+  return [item.teamMemberLabel, item.modelText].filter(Boolean).join(" · ") || item.sub;
+}
+
+// 同一维度内共享 teamId 的会话（≥2 个）合并为协作组：主会话排第一，其余成员保持原有顺序；
+// 单会话团队或缺少团队元数据的会话按普通条目展示。
+function clusterByTeam(items) {
+  const counts = new Map();
+  for (const item of items) {
+    const teamId = item.team?.teamId || "";
+    if (teamId) counts.set(teamId, (counts.get(teamId) || 0) + 1);
+  }
+  const emitted = new Set();
+  const clusters = [];
+  for (const item of items) {
+    const teamId = item.team?.teamId || "";
+    if (!teamId || (counts.get(teamId) || 0) < 2) {
+      clusters.push({ teamId: null, team: null, items: [item], agg: item.agg });
+      continue;
+    }
+    if (emitted.has(teamId)) continue;
+    emitted.add(teamId);
+    const members = items.filter((other) => (other.team?.teamId || "") === teamId);
+    const leader = members.find((other) => other.team?.teamRole === "leader");
+    const ordered = leader ? [leader, ...members.filter((other) => other !== leader)] : members;
+    const agg = emptyAgg();
+    for (const member of ordered) mergeAgg(agg, member.agg);
+    clusters.push({ teamId, team: (leader || ordered[0]).team, items: ordered, agg });
+  }
+  return clusters;
+}
+
+function sortUsageClusters(clusters) {
+  clusters.sort(
+    (a, b) =>
+      b.agg.tokens - a.agg.tokens ||
+      b.agg.requests - a.agg.requests ||
+      String(a.team?.teamName || a.items[0].label).localeCompare(String(b.team?.teamName || b.items[0].label)),
+  );
+  return clusters;
 }
 
 function nameCell(main, sub) {
@@ -807,22 +890,50 @@ function drawTrendChart(container, series, options = {}) {
   bindChartTooltip(container.querySelector("svg"), series);
 }
 
-function hbarsHTML(items) {
-  const max = Math.max(...items.map((item) => item.agg.tokens), 1e-9);
-  const rows = items
-    .map((item) => {
-      const pct = Math.max(0.6, (item.agg.tokens / max) * 100);
-      const hitRate = fmtHitRate(item.agg.cached, item.agg.uncached);
-      const title =
-        `${item.label}\n` +
-        `${t("Token 总数", "Total tokens")}：${fmtInt(item.agg.tokens)}\n` +
-        `${t("输入缓存命中数", "Cached input tokens")}：${fmtInt(item.agg.cached)}\n` +
-        `${t("输入缓存命中率", "Input cache hit rate")}：${hitRate}`;
+function hbarsHTML(clusters) {
+  const max = Math.max(...clusters.map((cluster) => cluster.agg.tokens), 1e-9);
+  const pctOf = (tokens) => Math.max(0.6, (tokens / max) * 100);
+  const statsTitle = (label, agg) => {
+    const hitRate = fmtHitRate(agg.cached, agg.uncached);
+    return (
+      `${label}\n` +
+      `${t("Token 总数", "Total tokens")}：${fmtInt(agg.tokens)}\n` +
+      `${t("输入缓存命中数", "Cached input tokens")}：${fmtInt(agg.cached)}\n` +
+      `${t("输入缓存命中率", "Input cache hit rate")}：${hitRate}`
+    );
+  };
+  const rowHTML = (item, sub, extraClass = "", titleLabel = item.label) =>
+    `<div class="hbar-row${extraClass}" title="${escapeHtml(statsTitle(titleLabel, item.agg))}">` +
+    `<div class="hbar-label">${escapeHtml(item.label)}<span class="hbar-sub">${escapeHtml(sub || "")}</span></div>` +
+    `<div class="hbar-track"><div class="hbar-fill" style="width:${pctOf(item.agg.tokens).toFixed(2)}%"></div></div>` +
+    `<div class="hbar-val">${escapeHtml(fmtInt(item.agg.tokens))}</div>` +
+    `</div>`;
+  const rows = clusters
+    .map((cluster) => {
+      if (!cluster.teamId) {
+        const item = cluster.items[0];
+        return rowHTML(item, item.sub);
+      }
+      const meta = teamMetaText(cluster.team?.teamName, cluster.items.length);
+      const teamLabel = meta ? `${teamTitleText()} · ${meta}` : teamTitleText();
+      const members = cluster.items
+        .map((item) =>
+          rowHTML(
+            item,
+            usageMemberSub(item),
+            " hbar-team-member",
+            item.teamMemberLabel ? `${item.label} · ${item.teamMemberLabel}` : item.label,
+          ),
+        )
+        .join("");
       return (
-        `<div class="hbar-row" title="${escapeHtml(title)}">` +
-        `<div class="hbar-label">${escapeHtml(item.label)}<span class="hbar-sub">${escapeHtml(item.sub || "")}</span></div>` +
-        `<div class="hbar-track"><div class="hbar-fill" style="width:${pct.toFixed(2)}%"></div></div>` +
-        `<div class="hbar-val">${escapeHtml(fmtInt(item.agg.tokens))}</div>` +
+        `<div class="hbar-team" data-team-id="${escapeHtml(cluster.teamId)}">` +
+        `<div class="hbar-row hbar-team-row" title="${escapeHtml(statsTitle(teamLabel, cluster.agg))}">` +
+        `<div class="hbar-label"><span class="team-title">${escapeHtml(teamTitleText())}</span><span class="hbar-sub">${escapeHtml(meta)}</span></div>` +
+        `<div class="hbar-track"><div class="hbar-fill" style="width:${pctOf(cluster.agg.tokens).toFixed(2)}%"></div></div>` +
+        `<div class="hbar-val">${escapeHtml(fmtInt(cluster.agg.tokens))}</div>` +
+        `</div>` +
+        members +
         `</div>`
       );
     })
@@ -830,7 +941,7 @@ function hbarsHTML(items) {
   return `<div class="hbars-scroll"><div class="hbars">${rows}</div></div>`;
 }
 
-function dimensionTableHTML(items, total, labelHeader) {
+function dimensionTableHTML(clusters, total, labelHeader) {
   const headers = [
     { label: labelHeader },
     { label: t("请求次数", "Requests"), num: true },
@@ -839,16 +950,30 @@ function dimensionTableHTML(items, total, labelHeader) {
     { label: t("输出 Token", "Output tokens"), num: true },
     { label: t("总 Token", "Total tokens"), num: true },
   ];
-  const rowsHtml = items
-    .map(
-      (item) =>
-        `<tr>${nameCell(item.label, item.sub)}` +
-        `<td class="num">${fmtInt(item.agg.requests)}</td>` +
-        `<td class="num">${fmtInt(item.agg.cached)}</td>` +
-        `<td class="num">${fmtInt(item.agg.uncached)}</td>` +
-        `<td class="num">${fmtInt(item.agg.output)}</td>` +
-        `<td class="num">${fmtInt(item.agg.tokens)}</td></tr>`,
-    )
+  const statCells = (agg) =>
+    `<td class="num">${fmtInt(agg.requests)}</td>` +
+    `<td class="num">${fmtInt(agg.cached)}</td>` +
+    `<td class="num">${fmtInt(agg.uncached)}</td>` +
+    `<td class="num">${fmtInt(agg.output)}</td>` +
+    `<td class="num">${fmtInt(agg.tokens)}</td>`;
+  const rowsHtml = clusters
+    .map((cluster) => {
+      if (!cluster.teamId) {
+        const item = cluster.items[0];
+        return `<tr>${nameCell(item.label, item.sub)}${statCells(item.agg)}</tr>`;
+      }
+      const meta = teamMetaText(cluster.team?.teamName, cluster.items.length);
+      const head =
+        `<tr class="team-head-row">` +
+        `<td><span class="cell-main team-title">${escapeHtml(teamTitleText())}</span>` +
+        `<span class="cell-sub">${escapeHtml(meta)}</span></td>` +
+        statCells(cluster.agg) +
+        `</tr>`;
+      const members = cluster.items
+        .map((item) => `<tr class="team-member-row">${nameCell(item.label, usageMemberSub(item))}${statCells(item.agg)}</tr>`)
+        .join("");
+      return head + members;
+    })
     .join("");
   const totalHtml =
     `<td>${t("合计", "Total")}</td>` +
@@ -963,13 +1088,17 @@ function renderUsageView() {
 
   const kind = metric;
   const items = groupRows(rows, kind);
+  const clusters =
+    kind === "session"
+      ? sortUsageClusters(clusterByTeam(items))
+      : items.map((item) => ({ teamId: null, team: null, items: [item], agg: item.agg }));
   if (state.view === "chart") {
-    els.billBody.innerHTML = `<div class="chart-wrap bill-chart">${hbarsHTML(items)}</div>`;
+    els.billBody.innerHTML = `<div class="chart-wrap bill-chart">${hbarsHTML(clusters)}</div>`;
     alignBillChart();
     return;
   }
   const labelHeader = { model: t("模型", "Model"), session: t("会话", "Session"), project: t("项目", "Project") }[kind];
-  els.billBody.innerHTML = dimensionTableHTML(items, total, labelHeader);
+  els.billBody.innerHTML = dimensionTableHTML(clusters, total, labelHeader);
 }
 
 const USAGE_TOTAL_COLOR = "#58aaa6";
@@ -1508,6 +1637,7 @@ function buildSessionCostData(rows) {
           meta.title ||
           t(`会话 ${String(meta.id || "").slice(0, 8)}`, `Session ${String(meta.id || "").slice(0, 8)}`),
         project: meta.project || "",
+        team: teamInfoOf(meta),
         items: [],
         primary: null,
         others: [],
@@ -1541,6 +1671,62 @@ function buildSessionCostData(rows) {
     (a, b) => b.cost - a.cost || b.agg.tokens - a.agg.tokens || a.title.localeCompare(b.title),
   );
   return sessions;
+}
+
+// 会话 API 价格表按协作组聚合排序：协作组按组内全部会话与模型的总价参与排序，
+// 组内主会话排第一，其余成员保持原成本降序；单会话团队按普通会话展示。
+function clusterSessionCost(sessions) {
+  const counts = new Map();
+  for (const session of sessions) {
+    const teamId = session.team?.teamId || "";
+    if (teamId) counts.set(teamId, (counts.get(teamId) || 0) + 1);
+  }
+  const emitted = new Set();
+  const clusters = [];
+  for (const session of sessions) {
+    const teamId = session.team?.teamId || "";
+    if (!teamId || (counts.get(teamId) || 0) < 2) {
+      clusters.push({
+        key: `s:${session.key}`,
+        teamId: null,
+        team: null,
+        sessions: [session],
+        agg: session.agg,
+        cost: session.cost,
+        models: session.items.map((entry) => entry.modelName),
+        label: session.title,
+      });
+      continue;
+    }
+    if (emitted.has(teamId)) continue;
+    emitted.add(teamId);
+    const members = sessions.filter((other) => (other.team?.teamId || "") === teamId);
+    const leader = members.find((other) => other.team?.teamRole === "leader");
+    const ordered = leader ? [leader, ...members.filter((other) => other !== leader)] : members;
+    const agg = emptyAgg();
+    let cost = 0;
+    const modelTotals = new Map();
+    for (const member of ordered) {
+      mergeAgg(agg, member.agg);
+      cost += member.cost;
+      for (const entry of member.items) {
+        modelTotals.set(entry.modelName, (modelTotals.get(entry.modelName) || 0) + entry.agg.tokens);
+      }
+    }
+    const leadSession = leader || ordered[0];
+    clusters.push({
+      key: `team:${teamId}`,
+      teamId,
+      team: leadSession.team,
+      sessions: ordered,
+      agg,
+      cost,
+      models: [...modelTotals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name),
+      label: leadSession.team?.teamName || teamTitleText(),
+    });
+  }
+  clusters.sort((a, b) => b.cost - a.cost || b.agg.tokens - a.agg.tokens || a.label.localeCompare(b.label));
+  return clusters;
 }
 
 function computeSessionCostTotals(sessions) {
@@ -1651,7 +1837,7 @@ function peakPricingNote() {
   return t("部分模型有峰谷计费规则。", "Some models use peak/off-peak pricing.");
 }
 
-function sessionCostTableHTML(sessions, totals, meta, modelCount) {
+function sessionCostTableHTML(clusters, sessions, totals, meta, modelCount) {
   const headers = [
     { label: t("会话", "Session") },
     { label: t("模型", "Model") },
@@ -1663,55 +1849,82 @@ function sessionCostTableHTML(sessions, totals, meta, modelCount) {
     { label: t("API 价格", "API cost"), num: true },
   ];
   const caret = `<svg class="session-cost-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
-  const rowsHtml = [];
-  for (const session of sessions) {
+  const sessionRowHTML = (session, memberLabel = "") => {
     const primary = session.primary;
     const others = session.others;
     const expandable = others.length > 0;
     const expanded = expandable && state.sessionCostExpanded.has(session.key);
-    const sessionSub = [
-      session.project,
-      t(`${session.items.length} 个模型`, `${session.items.length} model${session.items.length === 1 ? "" : "s"}`),
-      t(`合计 ${fmtCny(session.cost)}`, `total ${fmtCny(session.cost)}`),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const modelCountText = t(`${session.items.length} 个模型`, `${session.items.length} model${session.items.length === 1 ? "" : "s"}`);
+    const totalText = t(`合计 ${fmtCny(session.cost)}`, `total ${fmtCny(session.cost)}`);
+    const sessionSub = memberLabel
+      ? [memberLabel, session.items.length > 1 ? modelCountText : "", totalText].filter(Boolean).join(" · ")
+      : [session.project, modelCountText, totalText].filter(Boolean).join(" · ");
     const sessionTitleAttr = expandable
       ? `${session.title} · ${t("点击查看其他模型", "Click to show other models")}`
       : session.title;
-    const mainRowClass = `session-cost-row${expandable ? " expandable" : ""}${expanded ? " expanded" : ""}`;
+    const mainRowClass = `session-cost-row${expandable ? " expandable" : ""}${expanded ? " expanded" : ""}${memberLabel ? " team-member-row" : ""}`;
     const rowAttrs = expandable
       ? ` data-session-cost-toggle="${escapeHtml(session.key)}" tabindex="0" role="button" aria-expanded="${expanded}"`
       : "";
-    rowsHtml.push(
+    let html =
       `<tr class="${mainRowClass}"${rowAttrs}>` +
-        `<td class="session-cell">` +
-        `<span class="cell-main session-cost-title">` +
-        `<span class="session-cost-caret-wrap">${expandable ? caret : ""}</span>` +
-        `<span class="session-cost-title-text" title="${escapeHtml(sessionTitleAttr)}">${escapeHtml(session.title)}</span>` +
-        `</span>` +
-        `<span class="cell-sub" title="${escapeHtml(sessionSub)}">${escapeHtml(sessionSub)}</span></td>` +
-        sessionCostDataCellsHTML(primary) +
-        `</tr>`,
-    );
+      `<td class="session-cell">` +
+      `<span class="cell-main session-cost-title">` +
+      `<span class="session-cost-caret-wrap">${expandable ? caret : ""}</span>` +
+      `<span class="session-cost-title-text" title="${escapeHtml(sessionTitleAttr)}">${escapeHtml(session.title)}</span>` +
+      `</span>` +
+      `<span class="cell-sub" title="${escapeHtml(sessionSub)}">${escapeHtml(sessionSub)}</span></td>` +
+      sessionCostDataCellsHTML(primary) +
+      `</tr>`;
     if (expanded) {
       const otherRows = others.map((item) => `<tr>${sessionCostDataCellsHTML(item)}</tr>`).join("");
-      rowsHtml.push(
-        `<tr class="session-cost-detail-row"><td colspan="8">` +
-          `<div class="session-cost-detail">` +
-          `<div class="session-cost-detail-label">${escapeHtml(
-            t(
-              `其他模型（${others.length}）· 默认展示最近一次使用的模型`,
-              `Other models (${others.length}) · latest used model shown above`,
-            ),
-          )}</div>` +
-          `<table class="data-table session-cost-subtable">` +
-          `<thead><tr>${headers
-            .slice(1)
-            .map((header) => `<th class="${header.num ? "num" : ""}">${escapeHtml(header.label)}</th>`)
-            .join("")}</tr></thead>` +
-          `<tbody>${otherRows}</tbody></table></div></td></tr>`,
-      );
+      html +=
+        `<tr class="session-cost-detail-row${memberLabel ? " team-member-row" : ""}"><td colspan="8">` +
+        `<div class="session-cost-detail">` +
+        `<div class="session-cost-detail-label">${escapeHtml(
+          t(
+            `其他模型（${others.length}）· 默认展示最近一次使用的模型`,
+            `Other models (${others.length}) · latest used model shown above`,
+          ),
+        )}</div>` +
+        `<table class="data-table session-cost-subtable">` +
+        `<thead><tr>${headers
+          .slice(1)
+          .map((header) => `<th class="${header.num ? "num" : ""}">${escapeHtml(header.label)}</th>`)
+          .join("")}</tr></thead>` +
+        `<tbody>${otherRows}</tbody></table></div></td></tr>`;
+    }
+    return html;
+  };
+
+  const rowsHtml = [];
+  for (const cluster of clusters) {
+    if (!cluster.teamId) {
+      rowsHtml.push(sessionRowHTML(cluster.sessions[0]));
+      continue;
+    }
+    const teamMeta = teamMetaText(cluster.team?.teamName, cluster.sessions.length);
+    const modelsText = cluster.models.join(" / ");
+    const agg = cluster.agg;
+    rowsHtml.push(
+      `<tr class="team-head-row">` +
+        `<td class="session-cell">` +
+        `<span class="cell-main team-title" title="${escapeHtml(teamTitleText())}">${escapeHtml(teamTitleText())}</span>` +
+        `<span class="cell-sub" title="${escapeHtml(teamMeta)}">${escapeHtml(teamMeta)}</span>` +
+        `</td>` +
+        `<td class="model-cell team-models-cell" title="${escapeHtml(modelsText)}"><span class="team-models">${escapeHtml(modelsText)}</span></td>` +
+        `<td class="num" title="${escapeHtml(t(`未命中缓存 ${fmtInt(agg.uncached)}`, `Uncached ${fmtInt(agg.uncached)}`))}">${fmtInt(agg.cached + agg.uncached)}</td>` +
+        `<td class="num">${fmtInt(agg.cached)}</td>` +
+        `<td class="num">${fmtHitRate(agg.cached, agg.uncached)}</td>` +
+        `<td class="num">${fmtInt(agg.output)}</td>` +
+        `<td class="num">${fmtInt(agg.tokens)}</td>` +
+        `<td class="num cost-value" title="${escapeHtml(
+          t("协作组合计：组内全部会话与模型的 API 价格合计", "Collaboration total: API cost of all sessions and models in the group"),
+        )}">${fmtCny(cluster.cost)}</td>` +
+        `</tr>`,
+    );
+    for (const session of cluster.sessions) {
+      rowsHtml.push(sessionRowHTML(session, teamMemberText(session.team) || t("成员", "Member")));
     }
   }
   const total = totals.total;
@@ -1772,23 +1985,52 @@ function renderSessionCostSection() {
   if (!els.sessionCostBody) return;
   const rows = filterRows(state.gran, currentPeriod(), (row) => row.t > 0, "all");
   const sessions = buildSessionCostData(rows);
+  const clusters = clusterSessionCost(sessions);
   for (const key of [...state.sessionCostExpanded]) {
     if (!sessions.some((session) => session.key === key)) state.sessionCostExpanded.delete(key);
   }
-  if (state.sessionCostSession !== "all" && !sessions.some((session) => String(session.s) === state.sessionCostSession)) {
+  const selected = state.sessionCostSession;
+  const selectedTeam = typeof selected === "string" && selected.startsWith("team:") ? selected.slice(5) : "";
+  if (selectedTeam) {
+    if (!sessions.some((session) => session.team?.teamId === selectedTeam)) state.sessionCostSession = "all";
+  } else if (selected !== "all" && !sessions.some((session) => String(session.s) === selected)) {
     state.sessionCostSession = "all";
   }
-  els.sessionCostSelect.innerHTML =
-    `<option value="all">${escapeHtml(t("全部会话", "All sessions"))}</option>` +
-    sessions
-      .map((session) => `<option value="${session.s}">${escapeHtml(session.title)}</option>`)
-      .join("");
+  let selectHtml = `<option value="all">${escapeHtml(t("全部会话", "All sessions"))}</option>`;
+  for (const cluster of clusters) {
+    if (!cluster.teamId) {
+      const session = cluster.sessions[0];
+      selectHtml += `<option value="${session.s}">${escapeHtml(session.title)}</option>`;
+      continue;
+    }
+    const teamName = cluster.team?.teamName || "";
+    const groupLabel = teamName ? `${teamTitleText()} · ${teamName}` : teamTitleText();
+    const count = cluster.sessions.length;
+    selectHtml += `<optgroup label="${escapeHtml(groupLabel)}">`;
+    selectHtml += `<option value="team:${escapeHtml(cluster.teamId)}">${escapeHtml(
+      t(`协作合计（${count} 个会话）`, `Combined total (${count} ${count === 1 ? "session" : "sessions"})`),
+    )}</option>`;
+    for (const session of cluster.sessions) {
+      selectHtml += `<option value="${session.s}">${escapeHtml(session.title)}</option>`;
+    }
+    selectHtml += `</optgroup>`;
+  }
+  els.sessionCostSelect.innerHTML = selectHtml;
   els.sessionCostSelect.value = state.sessionCostSession;
   fitSelectWidth(els.sessionCostSelect, 190, 420);
-  const visible =
-    state.sessionCostSession === "all"
-      ? sessions
-      : sessions.filter((session) => String(session.s) === state.sessionCostSession);
+  let visible;
+  let visibleClusters;
+  if (state.sessionCostSession === "all") {
+    visible = sessions;
+    visibleClusters = clusters;
+  } else if (state.sessionCostSession.startsWith("team:")) {
+    const teamId = state.sessionCostSession.slice(5);
+    visible = sessions.filter((session) => session.team?.teamId === teamId);
+    visibleClusters = clusterSessionCost(visible);
+  } else {
+    visible = sessions.filter((session) => String(session.s) === state.sessionCostSession);
+    visibleClusters = clusterSessionCost(visible);
+  }
   const totals = computeSessionCostTotals(visible);
   const modelCount = totals.pricedModels.size + totals.unpricedModels.size;
   els.sessionCostTotal.textContent = fmtCny(totals.cost);
@@ -1804,6 +2046,7 @@ function renderSessionCostSection() {
     return;
   }
   els.sessionCostBody.innerHTML = sessionCostTableHTML(
+    visibleClusters,
     visible,
     totals,
     payload.pricing?.meta || {},
@@ -2149,6 +2392,7 @@ function exportCSV() {
     { label: t("模型", "Model"), value: (row) => payload.models[row.m] || t("未知模型", "Unknown model") },
     { label: t("会话", "Session"), value: (row) => payload.sessions[row.s]?.title || t(`会话 ${String(payload.sessions[row.s]?.id || "").slice(0, 8)}`, `Session ${String(payload.sessions[row.s]?.id || "").slice(0, 8)}`) },
     { label: t("项目", "Project"), value: (row) => payload.projects[row.p] || t("本地项目", "Local project") },
+    { label: t("协作组", "Collaboration"), value: (row) => payload.sessions[row.s]?.teamName || "" },
     { label: t("请求次数", "Requests"), value: (row) => row.r },
     { label: t("轮次", "Turns"), value: (row) => row.n },
     { label: t("输入（命中缓存）Token", "Input (cache hit) tokens"), value: (row) => row.ca },
@@ -2337,7 +2581,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.12.2" },
+    appInfo: { name: "qoder-token-usage", version: "0.13.0" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {

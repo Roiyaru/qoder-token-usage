@@ -729,6 +729,86 @@ function loadSqlite() {
   return sqlitePromise;
 }
 
+// 多模型协作会话元数据：只解析可安全展示的字段，不暴露 leaderInstructions、
+// memberIds、agent profile 原始 ID 等内部内容；字符串 trim 并截断，异常输入返回 null。
+const TEAM_TEXT_MAX = 128;
+function cleanTeamText(value, max = TEAM_TEXT_MAX) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  return text.length > max ? text.slice(0, max).trim() || null : text;
+}
+
+export function parseTeamContext(extraJson) {
+  let extra = extraJson;
+  if (typeof extra === "string") {
+    try {
+      extra = JSON.parse(extra);
+    } catch {
+      return null;
+    }
+  }
+  if (!extra || typeof extra !== "object" || Array.isArray(extra)) return null;
+  const ctx = extra.discussionTeamContext;
+  if (!ctx || typeof ctx !== "object" || Array.isArray(ctx)) return null;
+  const teamId = cleanTeamText(ctx.discussionTeamId);
+  if (!teamId) return null;
+
+  const presentation =
+    ctx.presentation && typeof ctx.presentation === "object" && !Array.isArray(ctx.presentation) ? ctx.presentation : null;
+  const teamName = cleanTeamText(presentation?.name);
+  const roleText = typeof ctx.role === "string" ? ctx.role.trim().toLowerCase() : "";
+  const teamRole = roleText === "leader" ? "leader" : roleText === "member" ? "member" : null;
+  const members = presentation && Array.isArray(presentation.members) ? presentation.members : [];
+  const lastUsedAgent =
+    extra.lastUsedAgent && typeof extra.lastUsedAgent === "object" && !Array.isArray(extra.lastUsedAgent)
+      ? extra.lastUsedAgent
+      : null;
+  const agentId = lastUsedAgent && typeof lastUsedAgent.agentId === "string" ? lastUsedAgent.agentId : "";
+
+  const memberOf = (entry) => {
+    if (!entry || typeof entry !== "object") return null;
+    const name = cleanTeamText(entry.name);
+    const rawRole = typeof entry.role === "string" ? entry.role.trim().toLowerCase() : "";
+    const role = rawRole === "leader" || rawRole === "member" ? rawRole : null;
+    if (!name && !role) return null;
+    return { name, role };
+  };
+
+  let matched = null;
+  if (agentId) {
+    for (const entry of members) {
+      if (entry && typeof entry === "object" && entry.id === agentId) {
+        matched = memberOf(entry);
+        break;
+      }
+    }
+  }
+  if (!matched && teamRole === "leader") {
+    for (const entry of members) {
+      if (entry && typeof entry === "object" && typeof entry.role === "string" && entry.role.trim().toLowerCase() === "leader") {
+        matched = memberOf(entry);
+        break;
+      }
+    }
+  }
+
+  const teamMemberName = matched && matched.name ? matched.name : null;
+  const teamMemberRole = matched && matched.role ? matched.role : teamRole;
+  return { teamId, teamRole, teamName, teamMemberName, teamMemberRole };
+}
+
+function teamFieldsFromExtra(extraJson) {
+  const team = parseTeamContext(extraJson);
+  return {
+    teamId: team ? team.teamId : null,
+    teamRole: team ? team.teamRole : null,
+    teamName: team ? team.teamName : null,
+    teamMemberName: team ? team.teamMemberName : null,
+    teamMemberRole: team ? team.teamMemberRole : null,
+  };
+}
+
 function readDatabase(dbPath, DatabaseSync) {
   const out = {
     available: false,
@@ -747,14 +827,25 @@ function readDatabase(dbPath, DatabaseSync) {
     return out;
   }
   try {
+    const readSessions = (columns) => {
+      const rows = db.prepare(`select ${columns} from chat_sessions order by updated_at desc`).all();
+      const withExtra = columns.includes("extra_json");
+      return rows.filter((row) => row && typeof row.session_id === "string").map((row) => ({
+        ...row,
+        ...teamFieldsFromExtra(withExtra ? row.extra_json : null),
+      }));
+    };
     try {
-      const rows = db.prepare("select session_id, title, cwd, model, created_at, updated_at, deleted_at from chat_sessions order by updated_at desc").all();
-      out.sessions = rows.filter((row) => row && typeof row.session_id === "string");
+      out.sessions = readSessions("session_id, title, cwd, model, created_at, updated_at, deleted_at, extra_json");
     } catch {
       try {
-        out.sessions = db.prepare("select session_id, title, cwd, model, created_at, updated_at from chat_sessions order by updated_at desc").all();
+        out.sessions = readSessions("session_id, title, cwd, model, created_at, updated_at, deleted_at");
       } catch {
-        out.sessions = [];
+        try {
+          out.sessions = readSessions("session_id, title, cwd, model, created_at, updated_at");
+        } catch {
+          out.sessions = [];
+        }
       }
     }
     try {
@@ -925,7 +1016,11 @@ async function inspectSource() {
   const activity = inspectActivity(db, files, nowMs());
   const fileSig = files.map((file) => `${file.relPath}|${file.size}|${file.mtimeMs}`).join(";");
   const sessionSig = db.sessions
-    .map((row) => `${row.session_id}|${row.title || ""}|${row.cwd || ""}|${row.model || ""}|${row.updated_at || ""}|${row.deleted_at || ""}`)
+    .map(
+      (row) =>
+        `${row.session_id}|${row.title || ""}|${row.cwd || ""}|${row.model || ""}|${row.updated_at || ""}|${row.deleted_at || ""}|` +
+        `${row.teamId || ""}|${row.teamRole || ""}|${row.teamName || ""}|${row.teamMemberName || ""}|${row.teamMemberRole || ""}`,
+    )
     .join(";");
   const rowSig = db.rows
     .map(
@@ -1250,6 +1345,11 @@ async function buildOverview(options = {}) {
       modelRaw: typeof row.model === "string" ? row.model : null,
       updatedAt: toEpochMs(row.updated_at),
       contextPct: db.contextPct.has(row.session_id) ? db.contextPct.get(row.session_id) : null,
+      teamId: row.teamId || null,
+      teamRole: row.teamRole || null,
+      teamName: row.teamName || null,
+      teamMemberName: row.teamMemberName || null,
+      teamMemberRole: row.teamMemberRole || null,
       dbRows: [],
       transcript: null,
       projectSlug: null,
@@ -1265,6 +1365,11 @@ async function buildOverview(options = {}) {
         modelRaw: null,
         updatedAt: item.mtimeMs,
         contextPct: null,
+        teamId: null,
+        teamRole: null,
+        teamName: null,
+        teamMemberName: null,
+        teamMemberRole: null,
         dbRows: [],
         transcript: null,
         projectSlug: item.project,
@@ -1650,7 +1755,18 @@ async function buildOverview(options = {}) {
     return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
   };
   const sessions = [...sessionMeta.values()]
-    .map((item) => ({ ...item, modelDisplay: primaryModel(item.id) }))
+    .map((item) => {
+      const live = sessionMap.get(item.id);
+      return {
+        ...item,
+        modelDisplay: primaryModel(item.id),
+        teamId: live?.teamId || null,
+        teamRole: live?.teamRole || null,
+        teamName: live?.teamName || null,
+        teamMemberName: live?.teamMemberName || null,
+        teamMemberRole: live?.teamMemberRole || null,
+      };
+    })
     .sort((a, b) => (sessionTotals.get(b.id) || 0) - (sessionTotals.get(a.id) || 0) || String(b.lastDay).localeCompare(String(a.lastDay)));
   const sessionIndex = new Map(sessions.map((item, index) => [item.id, index]));
   const projects = [...projectTotals.keys()].sort((a, b) => projectTotals.get(b) - projectTotals.get(a) || a.localeCompare(b));
@@ -1696,6 +1812,11 @@ async function buildOverview(options = {}) {
     project: item.project,
     projectPath: item.projectPath,
     model: item.modelDisplay,
+    teamId: item.teamId || null,
+    teamRole: item.teamRole || null,
+    teamName: item.teamName || null,
+    teamMemberName: item.teamMemberName || null,
+    teamMemberRole: item.teamMemberRole || null,
   }));
   const fromMonth = storeBuckets.length ? storeBuckets[0].d.slice(0, 7) : cutoffMonth;
   const pricing = buildModelPricing(models);

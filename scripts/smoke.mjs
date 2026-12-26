@@ -108,7 +108,7 @@ function writeFiles() {
   db.exec(`
     create table chat_sessions (
       session_id text primary key, title text, cwd text, model text,
-      created_at integer, updated_at integer, deleted_at integer
+      created_at integer, updated_at integer, deleted_at integer, extra_json text
     );
     create table chat_session_messages (
       session_id text, message_id text, turn_id text, role text,
@@ -121,10 +121,27 @@ function writeFiles() {
     create table byok_model_capability_metadata (config_id text primary key, model_key text, efforts_json text);
     create table byok_model_profiles (profile_id text primary key, model_key text, model_display_name text, efforts_json text);
   `);
-  const insertSession = db.prepare("insert into chat_sessions values (?, ?, ?, ?, ?, ?, ?)");
-  insertSession.run(sessionId, "支付用量排查", "D:\\work\\demo", "byok:cfg-1", Date.parse("2026-12-01T09:59:00Z"), Date.parse("2026-12-01T10:00:12Z"), null);
-  insertSession.run(oldSessionId, "旧会话", "D:\\work\\oldproj", "qwen3.8-max-tp", Date.parse("2024-12-15T08:00:00Z"), Date.parse("2024-12-15T08:05:00Z"), Date.parse("2024-12-15T08:05:00Z"));
-  insertSession.run(midSessionId, "历史会话", "D:\\work\\midproj", "qwen3.8-max-tp", Date.parse("2025-02-10T08:00:00Z"), Date.parse("2025-02-10T08:05:00Z"), Date.parse("2025-02-10T08:05:00Z"));
+  const insertSession = db.prepare("insert into chat_sessions values (?, ?, ?, ?, ?, ?, ?, ?)");
+  const teamExtra = (role, agentId) =>
+    JSON.stringify({
+      discussionTeamContext: {
+        discussionTeamId: "team-smoke-0001",
+        role,
+        memberIds: ["internal-member-1", "internal-member-2"],
+        leaderInstructions: "internal leader instructions must not leak",
+        presentation: {
+          name: "编程开发",
+          members: [
+            { id: "agent:default", name: "Qoder · lan", role: "leader" },
+            { id: "agent:fullstack", name: "软件开发专家团 · 全栈工程师", role: "member" },
+          ],
+        },
+      },
+      lastUsedAgent: { agentId },
+    });
+  insertSession.run(sessionId, "支付用量排查", "D:\\work\\demo", "byok:cfg-1", Date.parse("2026-12-01T09:59:00Z"), Date.parse("2026-12-01T10:00:12Z"), null, teamExtra("leader", "agent:default"));
+  insertSession.run(oldSessionId, "旧会话", "D:\\work\\oldproj", "qwen3.8-max-tp", Date.parse("2024-12-15T08:00:00Z"), Date.parse("2024-12-15T08:05:00Z"), Date.parse("2024-12-15T08:05:00Z"), null);
+  insertSession.run(midSessionId, "历史会话", "D:\\work\\midproj", "qwen3.8-max-tp", Date.parse("2025-02-10T08:00:00Z"), Date.parse("2025-02-10T08:05:00Z"), Date.parse("2025-02-10T08:05:00Z"), teamExtra("member", "agent:fullstack"));
   const insertMessage = db.prepare("insert into chat_session_messages values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   insertMessage.run(
     sessionId,
@@ -279,7 +296,59 @@ async function main() {
     QODER_TOKEN_USAGE_LANG: "zh",
   };
   Object.assign(process.env, env);
-  const { getUsageOverview } = await import(`../server/usage.mjs?smoke=${Date.now()}`);
+  const { getUsageOverview, parseTeamContext } = await import(`../server/usage.mjs?smoke=${Date.now()}`);
+
+  const parsedTeam = parseTeamContext(
+    JSON.stringify({
+      discussionTeamContext: {
+        discussionTeamId: "team-x",
+        role: " MEMBER ",
+        presentation: { name: " 编程开发 ", members: [{ id: "agent:1", name: "审查员", role: "member" }] },
+      },
+      lastUsedAgent: { agentId: "agent:1" },
+    }),
+  );
+  assert(
+    parsedTeam &&
+      parsedTeam.teamId === "team-x" &&
+      parsedTeam.teamRole === "member" &&
+      parsedTeam.teamName === "编程开发" &&
+      parsedTeam.teamMemberName === "审查员" &&
+      parsedTeam.teamMemberRole === "member",
+    "parseTeamContext should parse member metadata",
+  );
+  assert(
+    Object.keys(parsedTeam).sort().join(",") === "teamId,teamMemberName,teamMemberRole,teamName,teamRole",
+    "parseTeamContext must expose only safe display fields",
+  );
+  const leaderFallback = parseTeamContext({
+    discussionTeamContext: {
+      discussionTeamId: "team-y",
+      role: "leader",
+      presentation: { name: "x".repeat(400), members: [{ id: "a", name: "Lead", role: "leader" }] },
+    },
+  });
+  assert(
+    leaderFallback &&
+      leaderFallback.teamRole === "leader" &&
+      leaderFallback.teamMemberName === "Lead" &&
+      leaderFallback.teamName.length === 128,
+    "parseTeamContext should fall back to leader member and truncate long text",
+  );
+  assert(
+    parseTeamContext("{bad json") === null &&
+      parseTeamContext(null) === null &&
+      parseTeamContext({ discussionTeamContext: {} }) === null &&
+      parseTeamContext({ discussionTeamContext: { discussionTeamId: "   " } }) === null,
+    "parseTeamContext should reject malformed or empty team context",
+  );
+  const unknownRole = parseTeamContext({
+    discussionTeamContext: { discussionTeamId: "team-z", role: "observer", presentation: { name: "n" } },
+  });
+  assert(
+    unknownRole && unknownRole.teamRole === null && unknownRole.teamMemberName === null && unknownRole.teamMemberRole === null,
+    "unknown team role should be null",
+  );
 
   const first = await getUsageOverview({ force: true });
   const t = first.totals;
@@ -342,6 +411,31 @@ async function main() {
   assert(isPeakTimestamp("2026-09-20T02:00:00Z") === false, "adjusted Sunday workday should still be off-peak");
   assert(first.sessions.some((session) => session.title === "历史会话"), "in-window deleted historical session should be kept");
   assert(!first.sessions.some((session) => session.title === "旧会话"), "expired historical session must be excluded");
+  const leaderSession = first.sessions.find((session) => session.id === sessionId);
+  const memberSession = first.sessions.find((session) => session.id === midSessionId);
+  assert(
+    leaderSession &&
+      leaderSession.teamId === "team-smoke-0001" &&
+      leaderSession.teamRole === "leader" &&
+      leaderSession.teamName === "编程开发" &&
+      leaderSession.teamMemberName === "Qoder · lan" &&
+      leaderSession.teamMemberRole === "leader",
+    `leader session team metadata mismatch: ${JSON.stringify(leaderSession)}`,
+  );
+  assert(
+    memberSession &&
+      memberSession.teamId === "team-smoke-0001" &&
+      memberSession.teamRole === "member" &&
+      memberSession.teamName === "编程开发" &&
+      memberSession.teamMemberName === "软件开发专家团 · 全栈工程师" &&
+      memberSession.teamMemberRole === "member",
+    `member session team metadata mismatch: ${JSON.stringify(memberSession)}`,
+  );
+  assert(
+    !JSON.stringify(first.sessions).includes("internal leader instructions") &&
+      !JSON.stringify(first.sessions).includes("internal-member-1"),
+    "internal team instructions and member ids must not leak into overview payload",
+  );
   assert(first.retention.months === 24 && first.retention.cutoffMonth === "2025-01", "retention window mismatch");
   assert(first.retention.storedBuckets === 2 && first.retention.persisted === true, "store buckets mismatch");
   assert(fs.existsSync(cachePath), "parse cache should be written");
@@ -412,7 +506,7 @@ async function main() {
           capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
         },
       });
-      assert(init.result.serverInfo.version === "0.12.2", "server version mismatch");
+      assert(init.result.serverInfo.version === "0.13.0", "server version mismatch");
       const listed = await ui.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       assert(listed.result.tools.length === 4, "MCP Apps host should see all 4 tools");
       assert(listed.result.tools.every((tool) => tool.name !== "open_token_usage" || tool.icons?.[0]?.src?.startsWith("data:image/png;base64,")), "entrypoint icon missing");
@@ -467,6 +561,19 @@ async function main() {
           !content.text.includes("1 分钟以内"),
         "page markup missing",
       );
+      assert(
+        content.text.includes("多模型协作会话") &&
+          content.text.includes("Multi-model collaboration session") &&
+          content.text.includes("clusterSessionCost") &&
+          content.text.includes("clusterByTeam") &&
+          content.text.includes("team-head-row") &&
+          content.text.includes("team-member-row") &&
+          content.text.includes("hbar-team") &&
+          content.text.includes(".hbar-team::before") &&
+          content.text.includes(".data-table tr.team-head-row > td:first-child") &&
+          content.text.includes("协作合计（"),
+        "team collaboration grouping markup/styles missing",
+      );
       const call = await ui.request({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "open_token_usage_global", arguments: {} } });
       assert(call.result.structuredContent.totals.tokens === 12200, "tool call totals mismatch");
       assert(call.result.structuredContent.totals.credits === 6.0, "tool call credits mismatch");
@@ -508,6 +615,10 @@ async function main() {
   assert(rolled.totals.tokens === 11000, `post-roll totals mismatch: ${rolled.totals.tokens}`);
   assert(Math.abs(rolled.totals.credits - 5.0) < 1e-9, `post-roll credits mismatch: ${rolled.totals.credits}`);
   assert(rolled.totals.sessions === 1 && rolled.rows.length === 1, "expired session should be removed from dashboard");
+  assert(
+    rolled.sessions.length === 1 && rolled.sessions[0].id === sessionId && rolled.sessions[0].teamId === "team-smoke-0001",
+    "rollover retained session should keep team metadata",
+  );
   assert(rolled.totals.externalCalls === 1, `post-roll external calls mismatch: ${rolled.totals.externalCalls}`);
   assert(rolled.rows.every((row) => row.d >= "2025-08-01"), "post-roll rows still contain expired days");
   const storeAfterRoll = JSON.parse(fs.readFileSync(storePath, "utf8"));
