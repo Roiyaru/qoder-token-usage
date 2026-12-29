@@ -391,6 +391,19 @@ async function main() {
       first.pricing.byModel["Qwen3.8-Max"].output === 36,
     "Qwen3.8-Max CNY price lookup mismatch",
   );
+  const qwen4AliasPricing = buildModelPricing(["Qwen4.0-Max", "qwen4.0-max", "Qwen4.0 Max", "Qwen 4.0 Max"]);
+  for (const alias of ["Qwen4.0-Max", "qwen4.0-max", "Qwen4.0 Max", "Qwen 4.0 Max"]) {
+    const entry = qwen4AliasPricing.byModel[alias];
+    assert(
+      entry?.name === "Qwen4 Max" &&
+        entry.currency === "CNY" &&
+        entry.input === 10 &&
+        entry.cachedInput === 0.5 &&
+        entry.output === 30,
+      `${alias} should resolve to Qwen4 Max CNY 10/0.5/30`,
+    );
+  }
+  assert(qwen4AliasPricing.missing.length === 0, `Qwen4 alias lookups must resolve: ${qwen4AliasPricing.missing.join(", ")}`);
   const mixedPricing = buildModelPricing(["Claude-Sonnet-4.6", "GLM5.4", "MiniMax-M4", "MiMo-V2.6-Pro"]);
   assert(mixedPricing.byModel["Claude-Sonnet-4.6"]?.currency === "USD" && mixedPricing.byModel["Claude-Sonnet-4.6"].input === 3, "foreign model should keep USD pricing");
   assert(mixedPricing.byModel["GLM5.4"]?.currency === "CNY" && mixedPricing.byModel["GLM5.4"].input === 8 && mixedPricing.byModel["GLM5.4"].output === 28, "GLM5.4 CNY price mismatch");
@@ -506,7 +519,7 @@ async function main() {
           capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
         },
       });
-      assert(init.result.serverInfo.version === "0.13.0", "server version mismatch");
+      assert(init.result.serverInfo.version === "0.13.1", "server version mismatch");
       const listed = await ui.request({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       assert(listed.result.tools.length === 4, "MCP Apps host should see all 4 tools");
       assert(listed.result.tools.every((tool) => tool.name !== "open_token_usage" || tool.icons?.[0]?.src?.startsWith("data:image/png;base64,")), "entrypoint icon missing");

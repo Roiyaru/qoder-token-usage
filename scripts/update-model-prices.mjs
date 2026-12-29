@@ -92,6 +92,8 @@ const OVERRIDES = {
   "GPT-5.2 Chat": "openai:gpt-5.2",
   "Mistral Large": "mistral:mistral-large-latest",
   "Muse Wonder Full": "meta:muse-wonder-1.0",
+  // Arena 的无版本号条目；models.dev 仅收录带版本号条目，1.1/1.2/1.3 官方标价一致。
+  "Muse Spark": "meta:muse-spark-1.3",
   "Kimi K3.2 Flash": "opencode-go:kimi-k3.2-flash",
   "MiMo V2.5 Pro": "opencode-go:mimo-v2.5-pro",
   "MiMo V2.5": "opencode-go:mimo-v2.5",
@@ -121,6 +123,8 @@ const ALIASES = {
   "Claude Sonnet 4.6": ["Claude-Sonnet-4.6"],
   "Qwen3.8 Max": ["Qwen3.8-Max"],
   "GLM-5.4": ["GLM5.4"],
+  // 本机转录中出现的 Qwen4.0 写法；normalize 后均为 qwen40max。
+  "Qwen4 Max": ["Qwen4.0-Max", "qwen4.0-max", "Qwen4.0 Max", "Qwen 4.0 Max", "Qwen-4.0-Max"],
 };
 
 // Chinese providers' official mainland-China list prices in CNY per 1M tokens.
@@ -170,6 +174,7 @@ const CNY_PRICES = {
   "Seed 2.1 Turbo": { input: 3, cachedInput: 0.6, output: 15 },
   "Step 5 Preview": { input: 7, cachedInput: 0.7, output: 20 },
   "Ling 3.2 Flash": { input: 2, cachedInput: 0.4, output: 6 },
+  "Ling 3.3 Flash": { input: 2.2, cachedInput: 0.22, output: 8.8 },
 };
 
 function normalize(value) {
