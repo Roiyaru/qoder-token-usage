@@ -96,7 +96,7 @@ export function buildDemoData() {
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    today: { year: "2026", month: "2026-12" },
+    today: { year: "2026", month: "2026-12", date: "2026-12-29" },
     activity: { active: false, activeSessions: 0, source: "demo", latestActivityAt: null, refreshIntervalSeconds: 300 },
     refresh: { performed: true, reason: "initial", checkedAt: new Date().toISOString(), active: false, intervalSeconds: 300 },
     retention: {

@@ -1828,6 +1828,7 @@ async function buildOverview(options = {}) {
     today: {
       year: String(now.getFullYear()),
       month: `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`,
+      date: `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`,
     },
     retention: {
       months: RETENTION_MONTHS,

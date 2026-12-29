@@ -90,6 +90,9 @@ const state = {
   gran: "month",
   monthPeriod: "",
   yearPeriod: "",
+  // 手动选择历史周期时固定；未固定则自动跟随当前本地自然月 / 年。
+  monthPinned: false,
+  yearPinned: false,
   kind: "all",
   model: "all",
   view: "chart",
@@ -102,6 +105,7 @@ const state = {
   sessionCostExpanded: new Set(),
 };
 let periodPickerYear = null;
+let lastRenderCtxKey = "";
 
 let payload = null;
 let sequence = 0;
@@ -339,13 +343,75 @@ function fmtDateTime(iso) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
-function todayMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+// 本地日期（零点）参考：真实模式取浏览器本地当天；预览模式可注入
+// window.__USAGE_PREVIEW__.now 或 preview.data.today.date（YYYY-MM-DD）。
+function referenceDay() {
+  if (previewMode) {
+    const injected = String(window.__USAGE_PREVIEW__?.now || payload?.today?.date || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(injected)) {
+      const parts = injected.split("-").map(Number);
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-function todayYear() {
-  return String(new Date().getFullYear());
+function formatDayKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+// 本地时区逐日加减（new Date(y, m, d) 构造），避免 UTC 字符串 / 毫秒加法造成时区与 DST 偏移。
+function addLocalDays(date, days) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function currentLocalMonthKey() {
+  const day = referenceDay();
+  return `${day.getFullYear()}-${pad2(day.getMonth() + 1)}`;
+}
+
+function currentLocalYear() {
+  return String(referenceDay().getFullYear());
+}
+
+// 4 周滚动窗口：包含当前本地日期的连续 4 个自然周（周一 00:00 ~ 周日 23:59），
+// start = 本周周一往前推 21 天，end = 本周周日，闭区间共 28 个自然日。
+function rollingWindowRange() {
+  const today = referenceDay();
+  const monday = addLocalDays(today, -((today.getDay() + 6) % 7));
+  return { start: formatDayKey(addLocalDays(monday, -21)), end: formatDayKey(addLocalDays(monday, 6)) };
+}
+
+// 仅「月粒度 + 未手动固定（即当前选中月份为当前自然月）」时启用滚动窗口。
+function isRollingActive() {
+  return state.gran === "month" && !state.monthPinned && Boolean(state.monthPeriod) && state.monthPeriod === currentLocalMonthKey();
+}
+
+function rollingRangeKey() {
+  if (!isRollingActive()) return "";
+  const range = rollingWindowRange();
+  return `${range.start}~${range.end}`;
+}
+
+// 影响两张趋势大卡渲染的上下文：粒度 + 周期 + 滚动窗口；跨周 / 跨月时变化。
+function renderCtxKey() {
+  return `${state.gran}|${currentPeriod()}|${rollingRangeKey()}`;
+}
+
+// 未手动固定时自动跟随当前本地自然月 / 年，保证跨月后自动切换周期与滚动窗口。
+function syncAutoPeriods() {
+  if (!payload) return;
+  const monthKey = currentLocalMonthKey();
+  if (!state.monthPinned && state.monthPeriod !== monthKey) state.monthPeriod = monthKey;
+  if (state.monthPinned) {
+    if (!state.yearPinned) {
+      const derived = state.monthPeriod.slice(0, 4);
+      if (derived) state.yearPeriod = derived;
+    }
+  } else if (!state.yearPinned && state.yearPeriod !== monthKey.slice(0, 4)) {
+    state.yearPeriod = monthKey.slice(0, 4);
+  }
 }
 
 function toast(text) {
@@ -445,6 +511,14 @@ function requestRowsFor(gran, period) {
   return filterRows(gran, period, (row) => row.r > 0, "all");
 }
 
+// 滚动窗口行：仅保留 [start, end] 闭区间内的行（YYYY-MM-DD 字符串可直接比较）。
+function rangeRowsFor(range, predicate) {
+  if (!payload || state.kind === "batch") return [];
+  return (payload.rows || []).filter(
+    (row) => row.d >= range.start && row.d <= range.end && predicate(row),
+  );
+}
+
 function buildDaySeries(rows, ym) {
   const parts = String(ym).split("-").map(Number);
   const year = parts[0];
@@ -472,6 +546,18 @@ function buildYearDaySeries(year) {
   const out = [];
   for (let date = new Date(y, 0, 1); date.getFullYear() === y; date.setDate(date.getDate() + 1)) {
     const key = `${y}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    out.push({ key, label: key, fullLabel: key });
+  }
+  return out;
+}
+
+// 滚动窗口骨架：逐日生成 [start, end] 全部日点（含无数据 / 未来日期）。
+function buildRangeDaySeries(range) {
+  const [y, m, d] = String(range.start).split("-").map(Number);
+  const out = [];
+  if (!y || !m || !d) return out;
+  for (let date = new Date(y, m - 1, d); out.length < 400 && formatDayKey(date) <= range.end; date = addLocalDays(date, 1)) {
+    const key = formatDayKey(date);
     out.push({ key, label: key, fullLabel: key });
   }
   return out;
@@ -1105,19 +1191,27 @@ const USAGE_TOTAL_COLOR = "#58aaa6";
 const USAGE_MODEL_COLORS = ["#9fd67a", "#8e82d8", "#f0b46a", "#67b6e6", "#e58fb0", "#7fcfc9"];
 const USAGE_OTHER_COLOR = "#b8b8b8";
 const USAGE_OTHER_NAME = "__other__";
+// 横轴日期标签（YYYY-MM-DD，11.5px）保守所需像素宽度，间距不足时不允许追加标签。
+const USAGE_AXIS_LABEL_MIN_PX = 70;
 
 function usageModelColor(name, index) {
   if (name === USAGE_OTHER_NAME) return USAGE_OTHER_COLOR;
   return USAGE_MODEL_COLORS[index % USAGE_MODEL_COLORS.length];
 }
 
-function buildUsageChartData(rows, gran, period, metric = "tokens") {
+function buildUsageChartData(rows, gran, period, metric = "tokens", range = null) {
   const field = metric === "requests" ? "r" : "t";
-  const skeleton = gran === "year" ? buildYearDaySeries(period) : buildDaySeries(rows, period);
+  const skeleton = range
+    ? buildRangeDaySeries(range)
+    : gran === "year"
+      ? buildYearDaySeries(period)
+      : buildDaySeries(rows, period);
   const byKey = new Map();
   const modelTotals = new Map();
   const colorTotals = new Map();
-  for (const row of rows) {
+  // range 模式下 rows 已由调用方按窗口过滤；此处再按窗口收敛，防止窗口外行进入合计 / 图例 / 单模型下拉。
+  const source = range ? rows.filter((row) => row.d >= range.start && row.d <= range.end) : rows;
+  for (const row of source) {
     const key = row.d;
     const name = payload.models[row.m] || t("未知模型", "Unknown model");
     const value = Math.max(0, Number(row[field]) || 0);
@@ -1164,6 +1258,29 @@ function buildUsageChartData(rows, gran, period, metric = "tokens") {
     };
   });
   return { points, allModels, displayModels, colorMap, modelTotals, totalColor: USAGE_TOTAL_COLOR, metric, granularity: gran };
+}
+
+// 滚动窗口整段无数据：仍输出窗口内全部日点（值为 0）的图表数据，图例只保留总量折线项。
+function buildEmptyUsageChartData(range, metric, gran) {
+  const points = buildRangeDaySeries(range).map((item) => ({
+    key: item.key,
+    fullLabel: item.fullLabel,
+    total: 0,
+    requests: 0,
+    turns: 0,
+    rawModels: new Map(),
+    models: new Map(),
+  }));
+  return {
+    points,
+    allModels: [],
+    displayModels: [],
+    colorMap: new Map(),
+    modelTotals: new Map(),
+    totalColor: USAGE_TOTAL_COLOR,
+    metric,
+    granularity: gran,
+  };
 }
 
 function usageOtherLabel(name) {
@@ -1353,13 +1470,16 @@ function drawUsageChart(container, data, mode, selectedModel, metric = "tokens")
     }
     for (const i of chosen) labelSet.add(i);
   } else {
-    const maxLabels = Math.max(2, Math.floor(plotW / 66));
+    const maxLabels = Math.max(2, Math.floor(plotW / USAGE_AXIS_LABEL_MIN_PX));
     const step = Math.max(1, Math.ceil(count / maxLabels));
     const labelIndexes = [];
     for (let i = 0; i < count; i += step) labelIndexes.push(i);
     const lastIndex = count - 1;
     if (!labelIndexes.includes(lastIndex)) {
-      if (labelIndexes.length && lastIndex - labelIndexes[labelIndexes.length - 1] < step * 0.55) {
+      const lastSelected = labelIndexes[labelIndexes.length - 1];
+      const gapPx = (lastIndex - lastSelected) * slot;
+      // 末尾按实际像素间距判定：放不下一段 YYYY-MM-DD 文本时替换最后一个已选标签，避免追加造成重叠。
+      if (gapPx < USAGE_AXIS_LABEL_MIN_PX && labelIndexes.length > 1) {
         labelIndexes[labelIndexes.length - 1] = lastIndex;
       } else {
         labelIndexes.push(lastIndex);
@@ -1402,13 +1522,29 @@ function drawUsageChart(container, data, mode, selectedModel, metric = "tokens")
   bindUsageTooltip(container.querySelector("svg"), data, mode, selectedModel, centerX, metric);
 }
 
+function rollingFootText(range) {
+  return t(
+    `统计周期：${range.start} ~ ${range.end}（4周滚动）`,
+    `Period: ${range.start} ~ ${range.end} (4-week rolling)`,
+  );
+}
+
 function renderUsageSection() {
-  const rows = baseRowsFor(state.gran, currentPeriod());
+  const rolling = isRollingActive();
+  const range = rolling ? rollingWindowRange() : null;
+  const rows = rolling ? rangeRowsFor(range, (row) => row.t > 0) : baseRowsFor(state.gran, currentPeriod());
   const total = sumRows(rows);
   const hasData = rows.length > 0 && total.tokens > 0;
-  const data = hasData ? buildUsageChartData(rows, state.gran, currentPeriod(), "tokens") : null;
+  // 滚动窗口整段无数据时仍输出窗口内 28 个 0 日点与滚动脚注；非滚动模式（历史月份 / 年粒度）保持原空态。
+  const data = hasData
+    ? buildUsageChartData(rows, state.gran, currentPeriod(), "tokens", range)
+    : rolling && range
+      ? buildEmptyUsageChartData(range, "tokens", state.gran)
+      : null;
   const modelNames = data ? data.allModels : [];
   if (!modelNames.includes(state.usageModel)) state.usageModel = modelNames[0] || "all";
+  // 无模型时按总量渲染，避免把 `all` 或陈旧模型名当标签展示。
+  const drawMode = modelNames.length ? state.usageMode : "total";
 
   els.usageModeTabs.querySelectorAll("button").forEach((btn) => {
     const on = btn.dataset.usageMode === state.usageMode;
@@ -1423,7 +1559,7 @@ function renderUsageSection() {
   fitSelectWidth(els.usageModelSelect, 170, 380);
   els.usageMetricUnit.textContent = "Tokens";
 
-  if (!hasData || !data) {
+  if (!data) {
     els.usageMetricLabel.textContent =
       state.usageMode === "model" ? t("单模型 Token 消耗", "Single Model Token Usage") : t("Token 总消耗", "Total Token Usage");
     els.usageMetricValue.textContent = "0";
@@ -1439,20 +1575,28 @@ function renderUsageSection() {
     els.usageMetricValue.textContent = fmtInt(total.tokens);
   }
   hideChartTip();
+  const footText = rolling ? rollingFootText(range) : t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`);
   els.usageBody.innerHTML =
-    `<div class="usage-legend">${buildUsageLegendHTML(data, state.usageMode, state.usageModel)}</div>` +
+    `<div class="usage-legend">${buildUsageLegendHTML(data, drawMode, state.usageModel)}</div>` +
     `<div class="usage-chart-wrap" id="usage-chart"></div>` +
-    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span></div>`;
-  drawUsageChart(els.usageBody.querySelector("#usage-chart"), data, state.usageMode, state.usageModel, "tokens");
+    `<div class="usage-foot"><span>${escapeHtml(footText)}</span></div>`;
+  drawUsageChart(els.usageBody.querySelector("#usage-chart"), data, drawMode, state.usageModel, "tokens");
 }
 
 function renderRequestsSection() {
-  const rows = requestRowsFor(state.gran, currentPeriod());
+  const rolling = isRollingActive();
+  const range = rolling ? rollingWindowRange() : null;
+  const rows = rolling ? rangeRowsFor(range, (row) => row.r > 0) : requestRowsFor(state.gran, currentPeriod());
   const total = sumRows(rows);
   const hasData = rows.length > 0 && total.requests > 0;
-  const data = hasData ? buildUsageChartData(rows, state.gran, currentPeriod(), "requests") : null;
+  const data = hasData
+    ? buildUsageChartData(rows, state.gran, currentPeriod(), "requests", range)
+    : rolling && range
+      ? buildEmptyUsageChartData(range, "requests", state.gran)
+      : null;
   const modelNames = data ? data.allModels : [];
   if (!modelNames.includes(state.requestModel)) state.requestModel = modelNames[0] || "all";
+  const drawMode = modelNames.length ? state.requestMode : "total";
 
   els.requestsModeTabs.querySelectorAll("button").forEach((btn) => {
     const on = btn.dataset.requestMode === state.requestMode;
@@ -1467,7 +1611,7 @@ function renderRequestsSection() {
   fitSelectWidth(els.requestsModelSelect, 170, 380);
   els.requestsMetricUnit.textContent = t("次", "times");
 
-  if (!hasData || !data) {
+  if (!data) {
     els.requestsMetricLabel.textContent =
       state.requestMode === "model" ? t("单模型请求次数", "Single Model Requests") : t("请求次数", "Requests");
     els.requestsMetricValue.textContent = "0";
@@ -1483,11 +1627,12 @@ function renderRequestsSection() {
     els.requestsMetricValue.textContent = fmtInt(total.requests);
   }
   hideChartTip();
+  const footText = rolling ? rollingFootText(range) : t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`);
   els.requestsBody.innerHTML =
-    `<div class="usage-legend">${buildUsageLegendHTML(data, state.requestMode, state.requestModel)}</div>` +
+    `<div class="usage-legend">${buildUsageLegendHTML(data, drawMode, state.requestModel)}</div>` +
     `<div class="usage-chart-wrap" id="requests-chart"></div>` +
-    `<div class="usage-foot"><span>${escapeHtml(t(`统计周期：${periodLabel()}`, `Period: ${periodLabel()}`))}</span></div>`;
-  drawUsageChart(els.requestsBody.querySelector("#requests-chart"), data, state.requestMode, state.requestModel, "requests");
+    `<div class="usage-foot"><span>${escapeHtml(footText)}</span></div>`;
+  drawUsageChart(els.requestsBody.querySelector("#requests-chart"), data, drawMode, state.requestModel, "requests");
 }
 
 function renderMonthlyView() {
@@ -2056,6 +2201,8 @@ function renderSessionCostSection() {
 
 function renderAll() {
   if (!payload) return;
+  syncAutoPeriods();
+  lastRenderCtxKey = renderCtxKey();
   lastLayoutWidth = window.innerWidth;
   renderSummary();
   syncControls();
@@ -2078,14 +2225,14 @@ function applyPayload(result) {
   }
   const changed = !payload || payload.generatedAt !== data.generatedAt;
   payload = data;
-  if (!state.monthPeriod) {
-    state.monthPeriod = typeof data.today?.month === "string" && /^\d{4}-\d{2}$/.test(data.today.month) ? data.today.month : todayMonth();
-    state.yearPeriod = state.monthPeriod.slice(0, 4) || todayYear();
-  }
-  if (changed) {
-    populateModels();
-    renderAll();
-  }
+  // 未手动固定周期时自动跟随当前本地月 / 年；跨周或跨月导致滚动窗口 / 周期变化时，
+  // 即使 generatedAt 相同（缓存快照）也要重绘两张趋势大卡。
+  syncAutoPeriods();
+  const ctxKey = renderCtxKey();
+  const contextChanged = ctxKey !== lastRenderCtxKey;
+  lastRenderCtxKey = ctxKey;
+  if (changed) populateModels();
+  if (changed || contextChanged) renderAll();
 }
 
 function applyHostContext(value) {
@@ -2268,6 +2415,9 @@ function selectMonthFromPicker(month) {
   const year = Number(periodPickerYear) || new Date().getFullYear();
   state.monthPeriod = `${year}-${pad2(month)}`;
   state.yearPeriod = String(year);
+  // 选中历史月份则固定（保持整自然月）；重新选中当前月恢复自动跟随与 4 周滚动。
+  state.monthPinned = state.monthPeriod !== currentLocalMonthKey();
+  state.yearPinned = state.yearPeriod !== currentLocalYear();
   closePeriodPicker();
   renderAll();
 }
@@ -2275,7 +2425,9 @@ function selectMonthFromPicker(month) {
 function selectYearFromPicker(year) {
   const value = String(year);
   state.yearPeriod = value;
+  state.yearPinned = value !== currentLocalYear();
   if (state.monthPeriod.slice(0, 4) !== value) state.monthPeriod = `${value}-12`;
+  state.monthPinned = state.monthPeriod !== currentLocalMonthKey();
   closePeriodPicker();
   renderAll();
 }
@@ -2581,7 +2733,7 @@ if (previewMode) {
   els.updatedAt.textContent = t("正在读取本地数据…", "Reading local data…");
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "qoder-token-usage", version: "0.13.1" },
+    appInfo: { name: "qoder-token-usage", version: "0.14.0" },
     appCapabilities: { availableDisplayModes: ["fullscreen"] },
   })
     .then((result) => {
